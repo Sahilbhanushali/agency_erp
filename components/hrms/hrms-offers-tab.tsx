@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar";
+import type { Paginated } from "@/lib/pagination";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   FileCheck2,
@@ -103,6 +105,9 @@ export function HrmsOffersTab({
 
   // Filters
   const [selectedStatus, setSelectedStatus] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
   const [search, setSearch] = useState("");
 
   // Prepare Offer Dialog
@@ -174,11 +179,19 @@ export function HrmsOffersTab({
     try {
       const params = new URLSearchParams();
       if (selectedStatus !== "ALL") params.set("status", selectedStatus);
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
 
       const res = await fetch(`/api/hrms/offers?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch offers");
-      const data = await res.json();
-      setOffers(data);
+      const data: Paginated<Offer> = await res.json();
+      // A filter change can leave this page past the end: step back to the last one.
+      if (data.items.length === 0 && page > data.totalPages) {
+        setPage(data.totalPages);
+        return;
+      }
+      setOffers(data.items);
+      setPageInfo(data);
     } catch (e) {
       console.error(e);
       toast.error("Failed to load offers");
@@ -217,7 +230,7 @@ export function HrmsOffersTab({
 
   useEffect(() => {
     fetchOffers();
-  }, [selectedStatus]);
+  }, [selectedStatus, page, pageSize]);
 
   // Handle external open (e.g. from Pipeline or Candidate card)
   useEffect(() => {
@@ -332,7 +345,7 @@ export function HrmsOffersTab({
       {/* Top Filter and Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-card/60 p-3 rounded-lg border border-border/60">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+          <Select value={selectedStatus} onValueChange={(v) => { setSelectedStatus(v); setPage(1); }}>
             <SelectTrigger aria-label="All Offer Statuses" className="h-8 text-xs w-[160px]">
               <SelectValue placeholder="All Offer Statuses" />
             </SelectTrigger>
@@ -537,6 +550,17 @@ export function HrmsOffersTab({
           </div>
         </CardContent>
       </Card>
+
+      <PaginationBar
+        info={pageInfo}
+        isLoading={loading}
+        label="offers"
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       {/* Prepare Offer Dialog */}
       <Dialog open={isPrepareOpen} onOpenChange={setIsPrepareOpen}>

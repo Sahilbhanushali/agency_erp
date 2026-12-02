@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client"
+import type { Session } from "next-auth"
 import { NextResponse } from "next/server"
+import { can } from "@/lib/api-auth"
 import { prisma } from "@/lib/prisma"
 import { isOnline, publish, type ChatEvent } from "@/lib/realtime/hub"
 import { mayDiscussPost } from "@/lib/chat/approval"
@@ -44,6 +46,14 @@ export async function memberAccess(conversationId: string, userId: number): Prom
     lastReadSeq: m.lastReadSeq,
     mutedUntil: m.mutedUntil,
   }
+}
+
+/**
+ * Read-only access for a non-member holding chat_oversight:read (see the oversight
+ * routes). Never covers approval discussions, which follow their post's access rules.
+ */
+export async function mayOversee(session: Session | null, conversationType: string): Promise<boolean> {
+  return conversationType !== "APPROVAL" && (await can(session, "chat_oversight", "read"))
 }
 
 /** 404 rather than 403: an outsider learns nothing about whether a conversation exists. */

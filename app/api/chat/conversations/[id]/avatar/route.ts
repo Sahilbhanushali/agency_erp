@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { requireCan } from "@/lib/api-auth"
 import { prisma } from "@/lib/prisma"
-import { memberAccess } from "@/lib/chat/service"
+import { mayOversee, memberAccess } from "@/lib/chat/service"
 import { readFileForKey } from "@/lib/chat/storage"
 import { detectType } from "@/lib/chat/file-rules"
 
@@ -14,9 +14,10 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
   if (!auth.ok) return auth.response
   const { id } = await context.params
 
-  if (!(await memberAccess(id, auth.userId))) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  const conv = await prisma.conversation.findUnique({ where: { id }, select: { avatarKey: true } })
-  if (!conv?.avatarKey) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  const conv = await prisma.conversation.findUnique({ where: { id }, select: { avatarKey: true, type: true } })
+  if (!conv) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  const allowed = (await memberAccess(id, auth.userId)) !== null || (await mayOversee(auth.session, conv.type))
+  if (!allowed || !conv.avatarKey) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
   try {
     const { data, size } = await readFileForKey(conv.avatarKey)

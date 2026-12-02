@@ -4,6 +4,7 @@ import { requireCan } from "@/lib/api-auth";
 import { logAuditAction } from "@/lib/audit";
 import { contractSchema } from "@/lib/validation/contract";
 import { clientIp } from "@/lib/rate-limit"
+import { parsePagination } from "@/lib/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -29,70 +30,72 @@ export async function GET(request: NextRequest) {
         { title: { contains: search } },
         { contractNumber: { contains: search } },
         { client: { name: { contains: search } } },
+        { client: { company: { contains: search } } },
       ];
     }
 
-    const contracts = await prisma.contract.findMany({
-      where,
-      include: {
-        client: {
-          select: {
-            id: true,
-            name: true,
-            company: true,
-            email: true,
-            avatar: true,
-          },
-        },
-        project: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-        createdBy: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    // Check for expiring contracts (within 30 days) and update status dynamically
+    const pagination = parsePagination(searchParams);
     const now = new Date();
     const thirtyDaysFromNow = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+    const activeRetainer = { AND: [where, { status: "ACTIVE" as const, type: "RETAINER" as const }] };
 
-    let activeRetainers = 0;
-    let monthlyRetainerValue = 0;
-    let expiringCount = 0;
-
-    for (const c of contracts) {
-      if (c.status === "ACTIVE" && c.type === "RETAINER") {
-        activeRetainers++;
-        if (c.billingCycle === "MONTHLY") {
-          monthlyRetainerValue += Number(c.value);
-        }
-      }
-
-      if (
-        c.renewalDate &&
-        new Date(c.renewalDate) <= thirtyDaysFromNow &&
-        new Date(c.renewalDate) >= now &&
-        c.status === "ACTIVE"
-      ) {
-        expiringCount++;
-      }
-    }
+    // Metrics are aggregated in the database over the same filters, so they describe
+    // every matching contract, not just the page on screen.
+    const [contracts, totalContracts, activeRetainers, monthlyRetainer, expiringCount] = await Promise.all([
+      prisma.contract.findMany({
+        where,
+        include: {
+          client: {
+            select: {
+              id: true,
+              name: true,
+              company: true,
+              email: true,
+              avatar: true,
+            },
+          },
+          project: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          createdBy: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+            },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
+      }),
+      prisma.contract.count({ where }),
+      prisma.contract.count({ where: activeRetainer }),
+      prisma.contract.aggregate({
+        where: { AND: [activeRetainer, { billingCycle: "MONTHLY" as const }] },
+        _sum: { value: true },
+      }),
+      prisma.contract.count({
+        where: { AND: [where, { status: "ACTIVE" as const, renewalDate: { gte: now, lte: thirtyDaysFromNow } }] },
+      }),
+    ]);
 
     return NextResponse.json({
       contracts,
+      ...(pagination
+        ? {
+            total: totalContracts,
+            page: pagination.page,
+            pageSize: pagination.pageSize,
+            totalPages: Math.max(1, Math.ceil(totalContracts / pagination.pageSize)),
+          }
+        : {}),
       metrics: {
-        totalContracts: contracts.length,
+        totalContracts,
         activeRetainers,
-        monthlyRetainerValue,
+        monthlyRetainerValue: Number(monthlyRetainer._sum.value ?? 0),
         expiringCount,
       },
     });

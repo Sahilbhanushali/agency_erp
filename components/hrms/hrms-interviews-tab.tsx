@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar";
+import type { Paginated } from "@/lib/pagination";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Calendar,
@@ -102,6 +104,9 @@ export function HrmsInterviewsTab({
   const [selectedJob, setSelectedJob] = useState("ALL");
   const [selectedStatus, setSelectedStatus] = useState("ALL");
   const [selectedInterviewer, setSelectedInterviewer] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
   const [viewMode, setViewMode] = useState<"agenda" | "calendar">("agenda");
 
   // Scheduling Dialog
@@ -160,11 +165,19 @@ export function HrmsInterviewsTab({
       if (selectedJob !== "ALL") params.set("jobOpeningId", selectedJob);
       if (selectedStatus !== "ALL") params.set("status", selectedStatus);
       if (selectedInterviewer !== "ALL") params.set("interviewerId", selectedInterviewer);
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
 
       const res = await fetch(`/api/hrms/interviews?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch interviews");
-      const data = await res.json();
-      setInterviews(data);
+      const data: Paginated<Interview> = await res.json();
+      // A cancel or a filter can leave this page past the end: step back to the last one.
+      if (data.items.length === 0 && page > data.totalPages) {
+        setPage(data.totalPages);
+        return;
+      }
+      setInterviews(data.items);
+      setPageInfo(data);
     } catch (e) {
       console.error(e);
       toast.error("Failed to load interviews");
@@ -199,7 +212,7 @@ export function HrmsInterviewsTab({
 
   useEffect(() => {
     fetchInterviews();
-  }, [selectedJob, selectedStatus, selectedInterviewer]);
+  }, [selectedJob, selectedStatus, selectedInterviewer, page, pageSize]);
 
   // Open scheduling modal if triggered with initial candidate
   useEffect(() => {
@@ -347,7 +360,7 @@ export function HrmsInterviewsTab({
       {/* Top Filter and Actions Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-card/60 p-3 rounded-lg border border-border/60">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Select value={selectedJob} onValueChange={setSelectedJob}>
+          <Select value={selectedJob} onValueChange={(v) => { setSelectedJob(v); setPage(1); }}>
             <SelectTrigger aria-label="All Jobs" className="h-8 text-xs w-[170px]">
               <SelectValue placeholder="All Jobs" />
             </SelectTrigger>
@@ -361,7 +374,7 @@ export function HrmsInterviewsTab({
             </SelectContent>
           </Select>
 
-          <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+          <Select value={selectedStatus} onValueChange={(v) => { setSelectedStatus(v); setPage(1); }}>
             <SelectTrigger aria-label="All Statuses" className="h-8 text-xs w-[140px]">
               <SelectValue placeholder="All Statuses" />
             </SelectTrigger>
@@ -374,7 +387,7 @@ export function HrmsInterviewsTab({
             </SelectContent>
           </Select>
 
-          <Select value={selectedInterviewer} onValueChange={setSelectedInterviewer}>
+          <Select value={selectedInterviewer} onValueChange={(v) => { setSelectedInterviewer(v); setPage(1); }}>
             <SelectTrigger aria-label="All Panellists" className="h-8 text-xs w-[160px]">
               <SelectValue placeholder="All Panellists" />
             </SelectTrigger>
@@ -663,6 +676,17 @@ export function HrmsInterviewsTab({
           </CardContent>
         </Card>
       )}
+
+      <PaginationBar
+        info={pageInfo}
+        isLoading={loading}
+        label="interviews"
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       {/* Schedule Interview Dialog */}
       <Dialog open={isScheduleOpen} onOpenChange={setIsScheduleOpen}>

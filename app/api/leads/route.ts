@@ -4,6 +4,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireCan } from "@/lib/api-auth";
 import { LeadStatus } from "@prisma/client";
+import { parsePagination } from "@/lib/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,10 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    const [leads, allLeadsForMetrics] = await Promise.all([
+    // The table view pages (`?page=`); the Kanban board needs every lead in its columns.
+    const pagination = parsePagination(searchParams);
+
+    const [leads, total, byStatus] = await Promise.all([
       prisma.lead.findMany({
         where,
         include: {
@@ -50,38 +54,42 @@ export async function GET(request: NextRequest) {
             take: 3,
           },
         },
-        orderBy: { updatedAt: "desc" },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
       }),
-      prisma.lead.findMany({
-        select: {
-          id: true,
-          status: true,
-          estimatedValue: true,
-        },
-      }),
+      pagination ? prisma.lead.count({ where }) : Promise.resolve(0),
+      // Pipeline metrics over every lead, aggregated in the database rather than by
+      // loading each row.
+      prisma.lead.groupBy({ by: ["status"], _count: { _all: true }, _sum: { estimatedValue: true } }),
     ]);
 
-    // Compute pipeline metrics
-    const totalLeads = allLeadsForMetrics.length;
+    let totalLeads = 0;
     let pipelineValue = 0;
     let wonValue = 0;
     let wonCount = 0;
-
-    allLeadsForMetrics.forEach((l) => {
-      const val = Number(l.estimatedValue || 0);
-      if (l.status !== "LOST") {
-        pipelineValue += val;
+    for (const row of byStatus) {
+      const count = row._count._all;
+      const value = Number(row._sum.estimatedValue ?? 0);
+      totalLeads += count;
+      if (row.status !== "LOST") pipelineValue += value;
+      if (row.status === "WON") {
+        wonValue += value;
+        wonCount += count;
       }
-      if (l.status === "WON") {
-        wonValue += val;
-        wonCount += 1;
-      }
-    });
+    }
 
     const winRate = totalLeads > 0 ? Math.round((wonCount / totalLeads) * 100) : 0;
 
     return NextResponse.json({
       leads,
+      ...(pagination
+        ? {
+            total,
+            page: pagination.page,
+            pageSize: pagination.pageSize,
+            totalPages: Math.max(1, Math.ceil(total / pagination.pageSize)),
+          }
+        : {}),
       metrics: {
         totalLeads,
         pipelineValue,
@@ -92,7 +100,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error: any) {
     console.error("[leads GET] error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: "Failed to load leads" }, { status: 500 });
   }
 }
 

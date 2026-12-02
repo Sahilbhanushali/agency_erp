@@ -2,7 +2,7 @@
 
 import { LoadError } from "@/components/load-error";
 import { jsonFetcher } from "@/lib/fetcher";
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,6 +46,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PaginationBar } from "@/components/pagination-bar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,6 +60,8 @@ import {
 
 import { ContractDialog } from "@/components/contracts/contract-dialog";
 
+const SEARCH_DELAY_MS = 300;
+
 // Throws on non-2xx, so a failed load is an error state, not an empty list.
 const fetcher = (url: string) => jsonFetcher(url);
 
@@ -67,6 +70,18 @@ export default function ContractsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [typeFilter, setTypeFilter] = useState("ALL");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  // Search, filters and paging run on the server; wait for a pause in typing.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedContract, setSelectedContract] = useState<any | null>(null);
@@ -74,8 +89,15 @@ export default function ContractsPage() {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
   const { data, error: contractsError, isLoading, mutate } = useSWR(
-    `/api/contracts?status=${statusFilter}&type=${typeFilter}`,
-    fetcher
+    `/api/contracts?${new URLSearchParams({
+      status: statusFilter,
+      type: typeFilter,
+      page: String(page),
+      pageSize: String(pageSize),
+      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    })}`,
+    fetcher,
+    { keepPreviousData: true }
   );
 
   const contracts: any[] = data?.contracts || [];
@@ -86,17 +108,13 @@ export default function ContractsPage() {
     expiringCount: 0,
   };
 
-  const filteredContracts = useMemo(() => {
-    if (!search.trim()) return contracts;
-    const q = search.toLowerCase();
-    return contracts.filter(
-      (c) =>
-        c.title?.toLowerCase().includes(q) ||
-        c.contractNumber?.toLowerCase().includes(q) ||
-        c.client?.name?.toLowerCase().includes(q) ||
-        c.client?.company?.toLowerCase().includes(q)
-    );
-  }, [contracts, search]);
+  // Already searched and filtered by the server.
+  const filteredContracts = contracts;
+
+  // A delete or a filter can leave this page past the end: step back to the last one.
+  useEffect(() => {
+    if (data?.totalPages && contracts.length === 0 && page > data.totalPages) setPage(data.totalPages);
+  }, [data, contracts.length, page]);
 
   const handleRenew = async (contract: any) => {
     try {
@@ -253,7 +271,7 @@ export default function ContractsPage() {
           />
         </div>
 
-        <Select value={typeFilter} onValueChange={setTypeFilter}>
+        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v); setPage(1); }}>
           <SelectTrigger aria-label="All Types" className="h-8 w-36 text-xs bg-card">
             <SelectValue placeholder="All Types" />
           </SelectTrigger>
@@ -266,7 +284,7 @@ export default function ContractsPage() {
           </SelectContent>
         </Select>
 
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
+        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
           <SelectTrigger aria-label="All Statuses" className="h-8 w-36 text-xs bg-card">
             <SelectValue placeholder="All Statuses" />
           </SelectTrigger>
@@ -516,6 +534,19 @@ export default function ContractsPage() {
           </div>
         )}
       </div>
+
+      {data?.totalPages && (
+        <PaginationBar
+          info={{ page: data.page, pageSize: data.pageSize, total: data.total, totalPages: data.totalPages }}
+          isLoading={isLoading}
+          label="contracts"
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
+      )}
 
       {/* Contract Create / Edit Modal */}
       <ContractDialog

@@ -14,6 +14,7 @@
     "test:presentation": "node --test lib/posts/presentation-preview.test.ts",
     "test:credentials": "node --test lib/credentials/vault.test.ts",
     "test:ip": "node --test lib/rate-limit.test.ts",
+    "test:pagination": "node --test lib/pagination.test.ts",
     "credentials:reseal": "node --env-file=.env scripts/reseal-credentials.ts",
     "test:features:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-feature-batch.mjs",
     "db:push": "prisma db push",

@@ -18,6 +18,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar";
+import type { Paginated } from "@/lib/pagination";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -116,13 +118,24 @@ export function HrmsOnboardingTab() {
     temporaryPassword: "",
   });
 
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
+
   const fetchOnboarding = async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
     try {
-      const res = await fetch("/api/hrms/onboarding");
+      const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+      const res = await fetch(`/api/hrms/onboarding?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch onboarding");
-      const data = await res.json();
-      setRecords(data);
+      const data: Paginated<OnboardingRecord> = await res.json();
+      // A conversion or delete can leave this page past the end: step back to the last one.
+      if (data.items.length === 0 && page > data.totalPages) {
+        setPage(data.totalPages);
+        return;
+      }
+      setRecords(data.items);
+      setPageInfo(data);
     } catch (e) {
       console.error(e);
       toast.error("Failed to load onboarding");
@@ -147,8 +160,11 @@ export function HrmsOnboardingTab() {
 
   useEffect(() => {
     fetchUsers();
-    fetchOnboarding();
   }, []);
+
+  useEffect(() => {
+    fetchOnboarding();
+  }, [page, pageSize]);
 
   const openChecklistModal = (record: OnboardingRecord) => {
     setActiveRecord(record);
@@ -433,6 +449,17 @@ export function HrmsOnboardingTab() {
           })
         )}
       </div>
+
+      <PaginationBar
+        info={pageInfo}
+        isLoading={loading}
+        label="onboarding records"
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       {/* Checklist Tasks Management Modal */}
       <Dialog open={!!activeRecord} onOpenChange={(open) => !open && setActiveRecord(null)}>

@@ -35,6 +35,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import RolesManager from "@/components/roles/roles-manager"
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar"
+import type { Paginated } from "@/lib/pagination"
+
+const SEARCH_DELAY_MS = 300
 
 interface User {
   id: string
@@ -83,6 +87,11 @@ export default function UsersPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const [roleFilter, setRoleFilter] = useState("ALL")
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ page: 1, pageSize: 20, total: 0, totalPages: 1 })
+  const [withoutRoleCount, setWithoutRoleCount] = useState(0)
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
   const [formData, setFormData] = useState({
@@ -119,22 +128,45 @@ export default function UsersPage() {
   // Fetch users, roles, permissions, and SMTP configs
   useEffect(() => {
     if (status === "authenticated") {
-      Promise.all([fetchUsers(), fetchRoles(), fetchPermissions(), fetchSmtpConfigs()])
+      Promise.all([fetchRoles(), fetchPermissions(), fetchSmtpConfigs()])
     }
   }, [status])
+
+  // Search runs on the server now; wait for a pause in typing, then start from page 1.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim())
+      setPage(1)
+    }, SEARCH_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [searchTerm])
+
+  useEffect(() => {
+    if (status === "authenticated") fetchUsers()
+  }, [status, page, pageSize, roleFilter, debouncedSearch])
 
   const fetchUsers = async (opts?: { silent?: boolean }) => {
     try {
       if (!opts?.silent) setIsLoading(true)
       // This is the one screen that must see deactivated accounts — otherwise there
       // is no way to reactivate one. Everywhere else they are filtered out.
-      const response = await fetch("/api/users?includeInactive=1")
+      const params = new URLSearchParams({ includeInactive: "1", page: String(page), pageSize: String(pageSize) })
+      if (debouncedSearch) params.set("search", debouncedSearch)
+      if (roleFilter !== "ALL") params.set("role", roleFilter)
+      const response = await fetch(`/api/users?${params.toString()}`)
       if (!response.ok) {
         const errorData = await response.json()
         throw new Error(errorData.error || "Failed to fetch users")
       }
-      const data = await response.json()
-      setUsers(Array.isArray(data) ? data : [])
+      const data: Paginated<User> & { withoutRole: number } = await response.json()
+      // A deactivation or filter can leave this page past the end: step back to the last one.
+      if (data.items.length === 0 && page > data.totalPages) {
+        setPage(data.totalPages)
+        return
+      }
+      setUsers(data.items)
+      setPageInfo(data)
+      setWithoutRoleCount(data.withoutRole)
     } catch (error: any) {
       console.error(error)
       setError(error.message || "Failed to load users")
@@ -448,14 +480,6 @@ const testSmtpConnection = async (config: SmtpConfig) => {
     }
   }
 
-  const filteredUsers = users.filter((user) => {
-    const matchesSearch =
-      user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.email.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesRole = roleFilter === "ALL" || user.role === roleFilter
-    return matchesSearch && matchesRole
-  })
-
   const sortedSmtpConfigs = [...smtpConfigs].sort((a, b) => {
     if (sortBy === 'createdAt') {
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -564,7 +588,7 @@ const testSmtpConnection = async (config: SmtpConfig) => {
 
       <Tabs defaultValue={initialTab} className="space-y-4">
         <TabsList className="bg-muted/60 p-1 border border-border/60 rounded-lg">
-          <TabsTrigger value="users" className="text-xs">Users{isLoading ? "" : ` (${users.length})`}</TabsTrigger>
+          <TabsTrigger value="users" className="text-xs">Users{isLoading ? "" : ` (${pageInfo.total})`}</TabsTrigger>
           <TabsTrigger value="roles" className="text-xs">Roles & Permissions</TabsTrigger>
           <TabsTrigger value="smtp" className="text-xs">SMTP Settings</TabsTrigger>
         </TabsList>
@@ -573,13 +597,13 @@ const testSmtpConnection = async (config: SmtpConfig) => {
           {/* Deleting a role unassigns everyone who held it, and an account with no role
               cannot open anything. Surface the count rather than leaving it to be found
               one empty sidebar at a time. */}
-          {users.filter((u) => !u.role).length > 0 && (
+          {withoutRoleCount > 0 && (
             <div className="flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/5 p-3">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
               <div className="space-y-0.5 text-xs">
                 <p className="font-medium text-amber-700 dark:text-amber-400">
-                  {users.filter((u) => !u.role).length} account
-                  {users.filter((u) => !u.role).length === 1 ? " has" : "s have"} no role
+                  {withoutRoleCount} account
+                  {withoutRoleCount === 1 ? " has" : "s have"} no role
                 </p>
                 <p className="text-muted-foreground">
                   They can sign in but nothing is available to them — the sidebar will be
@@ -600,7 +624,7 @@ const testSmtpConnection = async (config: SmtpConfig) => {
               />
             </div>
             <div className="flex items-center gap-2">
-              <Select value={roleFilter} onValueChange={setRoleFilter}>
+              <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v); setPage(1) }}>
                 <SelectTrigger aria-label="Role" className="w-[140px] h-9 text-xs bg-background">
                   <SelectValue placeholder="Role" />
                 </SelectTrigger>
@@ -723,7 +747,7 @@ const testSmtpConnection = async (config: SmtpConfig) => {
                   </div>
                 ))}
               </div>
-            ) : filteredUsers.length === 0 ? (
+            ) : users.length === 0 ? (
               <div className="p-8 text-center text-xs text-muted-foreground">No users found.</div>
             ) : (
               <Table>
@@ -739,7 +763,7 @@ const testSmtpConnection = async (config: SmtpConfig) => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredUsers.map((user) => (
+                  {users.map((user) => (
                     <TableRow key={user.id} className={`hover:bg-muted/40 transition-colors ${user.isActive === false ? "opacity-60" : ""}`}>
                       <TableCell>
                         <div className="flex items-center gap-3">
@@ -903,6 +927,17 @@ const testSmtpConnection = async (config: SmtpConfig) => {
               </Table>
             )}
           </div>
+
+          <PaginationBar
+            info={pageInfo}
+            isLoading={isLoading}
+            label="users"
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size)
+              setPage(1)
+            }}
+          />
 
           <Dialog open={!!editingUser} onOpenChange={() => setEditingUser(null)}>
             <DialogContent>

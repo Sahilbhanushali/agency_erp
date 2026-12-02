@@ -8,6 +8,7 @@ import { sendOnboardingInviteEmail } from "@/lib/email"
 import bcrypt from "bcryptjs"
 import { issuePasswordToken } from "@/lib/password-token"
 import { clientIp } from "@/lib/rate-limit"
+import { paginated, parsePagination } from "@/lib/pagination"
 
 export const dynamic = "force-dynamic"
 
@@ -61,8 +62,20 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Paging and server-side search for the account administration table. Without
+    // `page` this stays the full list every assignment dropdown reads.
+    const pagination = parsePagination(searchParams)
+    const search = searchParams.get("search")?.trim().slice(0, 100)
+    if (pagination && search) {
+      whereClause = {
+        ...whereClause,
+        OR: [{ name: { contains: search } }, ...(canSeeFullRecords ? [{ email: { contains: search } }] : [])],
+      }
+    }
+
     const users = await prisma.user.findMany({
       where: whereClause,
+      ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
       select: {
         id: true,
         name: true,
@@ -75,7 +88,7 @@ export async function GET(request: NextRequest) {
         deactivatedAt: true,
         assignedProjects: { select: { name: true, id: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     })
 
     const formattedUsers = users.map((user: any) =>
@@ -107,7 +120,15 @@ export async function GET(request: NextRequest) {
           },
     )
 
-    return NextResponse.json(formattedUsers)
+    if (!pagination) return NextResponse.json(formattedUsers)
+
+    const activeScope = includeInactive ? {} : { isActive: true }
+    const [total, withoutRole] = await Promise.all([
+      prisma.user.count({ where: whereClause }),
+      // For the "accounts with no role" warning, which must count everyone, not one page.
+      canSeeFullRecords ? prisma.user.count({ where: { ...activeScope, roleId: null } }) : Promise.resolve(0),
+    ])
+    return NextResponse.json({ ...paginated(formattedUsers, total, pagination), withoutRole })
   } catch (error) {
     console.error("Error fetching users:", error)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })

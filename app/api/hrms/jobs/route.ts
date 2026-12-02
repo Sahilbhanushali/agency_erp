@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireCan, requireSession } from "@/lib/api-auth";
+import { paginated, parsePagination } from "@/lib/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -25,9 +26,11 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    const jobs = await prisma.hrmsJobOpening.findMany({
+    const pagination = parsePagination(searchParams);
+    const findJobs = () => prisma.hrmsJobOpening.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
       include: {
         hiringManager: { select: { id: true, name: true, email: true, avatar: true } },
         recruiter: { select: { id: true, name: true, email: true, avatar: true } },
@@ -41,10 +44,20 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(jobs);
-  } catch (error: any) {
+    if (!pagination) return NextResponse.json(await findJobs());
+    const [jobs, total, departmentRows] = await Promise.all([
+      findJobs(),
+      prisma.hrmsJobOpening.count({ where }),
+      // The department filter offers every department, not just the ones on this page.
+      prisma.hrmsJobOpening.findMany({ distinct: ["department"], select: { department: true }, orderBy: { department: "asc" } }),
+    ]);
+    return NextResponse.json({
+      ...paginated(jobs, total, pagination),
+      departments: departmentRows.map((d) => d.department).filter(Boolean),
+    });
+  } catch (error) {
     console.error("Fetch jobs error:", error);
-    return NextResponse.json({ error: error.message || "Failed to fetch jobs" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to fetch jobs" }, { status: 500 });
   }
 }
 

@@ -3,6 +3,9 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireCan } from "@/lib/api-auth";
+import { paginated, parsePagination } from "@/lib/pagination";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import path from "path";
 import fs from "fs/promises";
 
@@ -100,7 +103,21 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET() {
+const CLIENT_SORTS = {
+  NEWEST: [{ createdAt: "desc" }, { id: "desc" }],
+  OLDEST: [{ createdAt: "asc" }, { id: "asc" }],
+  NAME_ASC: [{ name: "asc" }, { id: "asc" }],
+  NAME_DESC: [{ name: "desc" }, { id: "desc" }],
+} satisfies Record<string, Prisma.ClientOrderByWithRelationInput[]>;
+
+const clientListQuery = z.object({
+  search: z.string().trim().max(100).optional(),
+  status: z.string().trim().max(30).optional(),
+  projects: z.enum(["ALL", "WITH_PROJECTS", "NO_PROJECTS"]).optional(),
+  sort: z.enum(["NEWEST", "OLDEST", "NAME_ASC", "NAME_DESC"]).optional(),
+});
+
+export async function GET(request: NextRequest) {
   try {
     const auth = await requireCan("clients", "read");
     if (!auth.ok) return auth.response;
@@ -116,20 +133,60 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized: No role assigned" }, { status: 401 });
     }
 
-    // Optionally restrict access based on role
-    const clients = await prisma.client.findMany({
-      include: {
-        projects: {
-          where: { isActive: true },
-        },
-        companies: { select: { id: true, name: true }, orderBy: { name: "asc" } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    const include = {
+      projects: { where: { isActive: true } },
+      companies: { select: { id: true, name: true }, orderBy: { name: "asc" as const } },
+    };
 
-    return NextResponse.json(clients);
+    // Without `page` this is the full list every client picker reads.
+    const pagination = parsePagination(request.nextUrl.searchParams);
+    if (!pagination) {
+      const clients = await prisma.client.findMany({ include, orderBy: { createdAt: "desc" } });
+      return NextResponse.json(clients);
+    }
+
+    const parsed = clientListQuery.safeParse({
+      search: request.nextUrl.searchParams.get("search") ?? undefined,
+      status: request.nextUrl.searchParams.get("status") ?? undefined,
+      projects: request.nextUrl.searchParams.get("projects") ?? undefined,
+      sort: request.nextUrl.searchParams.get("sort") ?? undefined,
+    });
+    if (!parsed.success) return NextResponse.json({ error: "Invalid filters" }, { status: 422 });
+    const { search, status, projects, sort } = parsed.data;
+
+    const where: Prisma.ClientWhereInput = {
+      ...(search
+        ? {
+            OR: [
+              { name: { contains: search } },
+              { email: { contains: search } },
+              { company: { contains: search } },
+              { phone: { contains: search } },
+            ],
+          }
+        : {}),
+      ...(status && status !== "ALL" ? { status } : {}),
+      ...(projects === "WITH_PROJECTS" ? { projects: { some: { isActive: true } } } : {}),
+      ...(projects === "NO_PROJECTS" ? { projects: { none: {} } } : {}),
+    };
+
+    const [clients, total, totalClients, activeProjects] = await Promise.all([
+      prisma.client.findMany({
+        where,
+        include,
+        orderBy: CLIENT_SORTS[sort ?? "NEWEST"],
+        skip: pagination.skip,
+        take: pagination.take,
+      }),
+      prisma.client.count({ where }),
+      // Header figures cover every client, not the current page or filter.
+      prisma.client.count(),
+      prisma.project.count({ where: { isActive: true, clientId: { not: null } } }),
+    ]);
+
+    return NextResponse.json({ ...paginated(clients, total, pagination), stats: { totalClients, activeProjects } });
   } catch (error) {
     console.error("Error fetching clients:", error);
-    return NextResponse.json({ error: "Internal server error", details: (error as any)?.message }, { status: 500 });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireCan, requireSession } from "@/lib/api-auth";
+import { paginated, parsePagination } from "@/lib/pagination";
 import { resolvePlaceholders } from "@/lib/hrms/placeholder-engine";
 
 
@@ -26,9 +27,11 @@ export async function GET(request: NextRequest) {
     if (jobOpeningId && jobOpeningId !== "ALL") where.jobOpeningId = jobOpeningId;
     if (status && status !== "ALL") where.status = status;
 
-    const offers = await prisma.hrmsOffer.findMany({
+    const pagination = parsePagination(searchParams);
+    const findOffers = () => prisma.hrmsOffer.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
       include: {
         candidate: { select: { id: true, name: true, email: true, phone: true } },
         jobOpening: { select: { id: true, title: true, department: true } },
@@ -39,10 +42,12 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(offers);
-  } catch (error: any) {
+    if (!pagination) return NextResponse.json(await findOffers());
+    const [offers, total] = await Promise.all([findOffers(), prisma.hrmsOffer.count({ where })]);
+    return NextResponse.json(paginated(offers, total, pagination));
+  } catch (error) {
     console.error("Fetch offers error:", error);
-    return NextResponse.json({ error: error.message || "Failed to fetch offers" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to fetch offers" }, { status: 500 });
   }
 }
 
