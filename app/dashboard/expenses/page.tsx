@@ -2,7 +2,7 @@
 
 import { LoadError } from "@/components/load-error";
 import { jsonFetcher } from "@/lib/fetcher";
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useState } from "react";
 import useSWR from "swr";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -47,6 +47,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PaginationBar } from "@/components/pagination-bar";
+
+const SEARCH_DELAY_MS = 300;
 import { getMediaUrl } from "@/lib/utils";
 import { ExpenseDialog } from "@/components/expenses/expense-dialog";
 
@@ -68,14 +71,33 @@ export default function ExpensesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  // Search, filters and paging run on the server; wait for a pause in typing.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState<any | null>(null);
 
   // Fetch expenses list
   const { data: expensesData, error: expensesError, isLoading: expensesLoading, mutate: mutateExpenses } = useSWR(
-    `/api/expenses?status=${statusFilter}&category=${categoryFilter}`,
-    fetcher
+    `/api/expenses?${new URLSearchParams({
+      status: statusFilter,
+      category: categoryFilter,
+      page: String(page),
+      pageSize: String(pageSize),
+      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    })}`,
+    fetcher,
+    { keepPreviousData: true }
   );
 
   // Fetch profitability report
@@ -104,18 +126,13 @@ export default function ExpensesPage() {
   const projectProfitability: any[] = reportData?.projectProfitability || [];
   const clientProfitability: any[] = reportData?.clientProfitability || [];
 
-  const filteredExpenses = useMemo(() => {
-    if (!search.trim()) return expenses;
-    const q = search.toLowerCase();
-    return expenses.filter(
-      (e) =>
-        e.title?.toLowerCase().includes(q) ||
-        e.client?.name?.toLowerCase().includes(q) ||
-        e.client?.company?.toLowerCase().includes(q) ||
-        e.project?.name?.toLowerCase().includes(q) ||
-        e.notes?.toLowerCase().includes(q)
-    );
-  }, [expenses, search]);
+  // Already searched and filtered by the server.
+  const filteredExpenses = expenses;
+
+  // A delete or a filter can leave this page past the end: step back to the last one.
+  useEffect(() => {
+    if (expensesData?.totalPages && expenses.length === 0 && page > expensesData.totalPages) setPage(expensesData.totalPages);
+  }, [expensesData, expenses.length, page]);
 
   const [expenseToDelete, setExpenseToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isDeletingExpense, setIsDeletingExpense] = useState(false);
@@ -293,7 +310,7 @@ export default function ExpensesPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1); }}>
                     <SelectTrigger aria-label="Category" className="text-xs h-8 w-36">
                       <SelectValue placeholder="Category" />
                     </SelectTrigger>
@@ -309,7 +326,7 @@ export default function ExpensesPage() {
                     </SelectContent>
                   </Select>
 
-                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
                     <SelectTrigger aria-label="Status" className="text-xs h-8 w-32">
                       <SelectValue placeholder="Status" />
                     </SelectTrigger>
@@ -477,6 +494,19 @@ export default function ExpensesPage() {
               )}
             </CardContent>
           </Card>
+
+          {expensesData?.totalPages && (
+            <PaginationBar
+              info={{ page: expensesData.page, pageSize: expensesData.pageSize, total: expensesData.total, totalPages: expensesData.totalPages }}
+              isLoading={expensesLoading}
+              label="expenses"
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          )}
         </TabsContent>
 
         {/* Tab 2: Project Profitability */}

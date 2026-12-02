@@ -3,7 +3,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadError } from "@/components/load-error";
 import { jsonFetcher } from "@/lib/fetcher";
-import { useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import toast from "react-hot-toast";
@@ -72,6 +72,9 @@ import {
 } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty-state";
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog";
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar";
+
+const SEARCH_DELAY_MS = 300;
 
 export type LeadStatus =
   | "NEW"
@@ -130,6 +133,9 @@ export default function LeadsPage() {
   const [viewMode, setViewMode] = useState<"kanban" | "table">("kanban");
   const [search, setSearch] = useState("");
   const [selectedAssignee, setSelectedAssignee] = useState("ALL");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isConvertOpen, setIsConvertOpen] = useState(false);
@@ -182,6 +188,26 @@ export default function LeadsPage() {
   const [draggedLeadId, setDraggedLeadId] = useState<string | null>(null);
   const [dragOverColumn, setDragOverColumn] = useState<LeadStatus | null>(null);
 
+  // The table pages on the server, searching and filtering there too. The Kanban board
+  // needs every lead to fill its columns, so it reads the whole list and filters here.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const leadsUrl =
+    viewMode === "table"
+      ? `/api/leads?${new URLSearchParams({
+          page: String(page),
+          pageSize: String(pageSize),
+          assignedToId: selectedAssignee,
+          ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        })}`
+      : "/api/leads";
+
   const { data, error: leadsError, mutate, isLoading } = useSWR<{
     leads: Lead[];
     metrics: {
@@ -191,7 +217,7 @@ export default function LeadsPage() {
       wonCount: number;
       winRate: number;
     };
-  }>("/api/leads", fetcher, { revalidateOnFocus: true });
+  } & Partial<PageInfo>>(leadsUrl, fetcher, { revalidateOnFocus: true, keepPreviousData: true });
 
   const { data: usersData = [] } = useSWR<any[]>("/api/users", fetcher);
 
@@ -204,8 +230,14 @@ export default function LeadsPage() {
     winRate: 0,
   };
 
-  // Filter leads
+  // A delete can leave the table past its last page: step back to the last one.
+  useEffect(() => {
+    if (viewMode === "table" && data?.totalPages && data.leads.length === 0 && page > data.totalPages) setPage(data.totalPages);
+  }, [viewMode, data, page]);
+
+  // Filter leads (Kanban only: the table arrives already filtered by the server)
   const filteredLeads = useMemo(() => {
+    if (viewMode === "table") return leads;
     return leads.filter((lead) => {
       if (search.trim()) {
         const q = search.toLowerCase();
@@ -226,7 +258,7 @@ export default function LeadsPage() {
 
       return true;
     });
-  }, [leads, search, selectedAssignee]);
+  }, [leads, search, selectedAssignee, viewMode]);
 
   const formatCurrency = (amount?: number | string | null, currency = "INR") => {
     if (!amount) return "₹0";
@@ -584,7 +616,7 @@ export default function LeadsPage() {
               />
             </div>
             <div className="flex items-center gap-2">
-              <Select value={selectedAssignee} onValueChange={setSelectedAssignee}>
+              <Select value={selectedAssignee} onValueChange={(v) => { setSelectedAssignee(v); setPage(1); }}>
                 <SelectTrigger aria-label="Assigned Rep" className="w-[180px] h-9 text-xs">
                   <User className="size-3.5 mr-1.5 text-muted-foreground" />
                   <SelectValue placeholder="Assigned Rep" />
@@ -935,6 +967,19 @@ export default function LeadsPage() {
             </TableBody>
           </Table>
         </Card>
+      )}
+
+      {viewMode === "table" && data?.total !== undefined && data.page && data.pageSize && data.totalPages && (
+        <PaginationBar
+          info={{ page: data.page, pageSize: data.pageSize, total: data.total, totalPages: data.totalPages }}
+          isLoading={isLoading}
+          label="leads"
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
       )}
 
       {/* Create Lead Dialog */}

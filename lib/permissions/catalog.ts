@@ -106,6 +106,14 @@ export const MODULES: PermissionModule[] = [
       { action: "delete", label: "Delete groups", legacy: [] },
     ] },
   /**
+   * Oversight: read every direct and group conversation without being a member. Granted
+   * to ADMIN only by default (no legacy name, no baseline). Read-only by construction —
+   * the overseer never joins, sends, reacts or marks anything read — and every
+   * conversation opened is written to the audit log.
+   */
+  { key: "chat_oversight", label: "Chat Oversight", href: "/dashboard/chat/all", group: "Delivery",
+    actions: [{ action: "read", label: "Read every conversation (audited)", legacy: [] }] },
+  /**
    * Personal todos. One switch: whether the feature is offered at all. Every item is
    * scoped to its owner by the API, so there is no "see other people's" action to
    * grant — nobody, ADMIN included, can read someone else's list.

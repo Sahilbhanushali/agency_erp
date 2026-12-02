@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar";
+import type { Paginated } from "@/lib/pagination";
 import {
   Briefcase,
   Plus,
@@ -75,6 +77,11 @@ export function HrmsJobsTab({ onSelectJobForCandidates }: HrmsJobsTabProps) {
   const [search, setSearch] = useState("");
   const [selectedDept, setSelectedDept] = useState("ALL");
   const [selectedStatus, setSelectedStatus] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
+  // Every department, from the server: deriving it from one page would hide the rest.
+  const [departments, setDepartments] = useState<string[]>([]);
 
   // Create/Edit Dialog
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -119,11 +126,20 @@ export function HrmsJobsTab({ onSelectJobForCandidates }: HrmsJobsTabProps) {
       if (search) params.set("search", search);
       if (selectedDept !== "ALL") params.set("department", selectedDept);
       if (selectedStatus !== "ALL") params.set("status", selectedStatus);
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
 
       const res = await fetch(`/api/hrms/jobs?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch jobs");
-      const data = await res.json();
-      setJobs(data);
+      const data: Paginated<JobOpening> & { departments: string[] } = await res.json();
+      // A delete or a filter can leave this page past the end: step back to the last one.
+      if (data.items.length === 0 && page > data.totalPages) {
+        setPage(data.totalPages);
+        return;
+      }
+      setJobs(data.items);
+      setPageInfo(data);
+      setDepartments(data.departments);
     } catch (e) {
       console.error(e);
       toast.error("Failed to load jobs");
@@ -152,9 +168,7 @@ export function HrmsJobsTab({ onSelectJobForCandidates }: HrmsJobsTabProps) {
 
   useEffect(() => {
     fetchJobs();
-  }, [selectedDept, selectedStatus]);
-
-  const departments = Array.from(new Set(jobs.map((j) => j.department))).filter(Boolean);
+  }, [selectedDept, selectedStatus, page, pageSize]);
 
   const handleOpenCreate = () => {
     setEditingJob(null);
@@ -267,12 +281,17 @@ export function HrmsJobsTab({ onSelectJobForCandidates }: HrmsJobsTabProps) {
               placeholder="Search job title, code, dept..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && fetchJobs()}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                // A new search starts from page 1; when already there, fetch directly.
+                if (page === 1) fetchJobs();
+                else setPage(1);
+              }}
               className="h-8 pl-8 text-xs"
             />
           </div>
 
-          <Select value={selectedDept} onValueChange={setSelectedDept}>
+          <Select value={selectedDept} onValueChange={(v) => { setSelectedDept(v); setPage(1); }}>
             <SelectTrigger aria-label="All Departments" className="h-8 text-xs w-[160px]">
               <SelectValue placeholder="All Departments" />
             </SelectTrigger>
@@ -286,7 +305,7 @@ export function HrmsJobsTab({ onSelectJobForCandidates }: HrmsJobsTabProps) {
             </SelectContent>
           </Select>
 
-          <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+          <Select value={selectedStatus} onValueChange={(v) => { setSelectedStatus(v); setPage(1); }}>
             <SelectTrigger aria-label="All Statuses" className="h-8 text-xs w-[140px]">
               <SelectValue placeholder="All Statuses" />
             </SelectTrigger>
@@ -424,6 +443,17 @@ export function HrmsJobsTab({ onSelectJobForCandidates }: HrmsJobsTabProps) {
           ))
         )}
       </div>
+
+      <PaginationBar
+        info={pageInfo}
+        isLoading={loading}
+        label="job openings"
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       {/* Create / Edit Job Modal */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>

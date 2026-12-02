@@ -7,6 +7,7 @@ import { sealSecret } from "@/lib/credentials/vault"
 import { CREDENTIAL_SELECT, withoutNotes } from "@/lib/credentials/shape"
 import { credentialSchema } from "@/lib/validation/credential"
 import { clientIp } from "@/lib/rate-limit"
+import { parsePagination } from "@/lib/pagination"
 
 export const dynamic = "force-dynamic"
 
@@ -47,17 +48,25 @@ export async function GET(request: NextRequest) {
               { userId: { contains: search } },
               { location: { contains: search } },
               { category: { contains: search } },
+              { url: { contains: search } },
+              { client: { name: { contains: search } } },
+              { project: { name: { contains: search } } },
             ],
           }
         : {}),
     }
 
-    const [credentials, categories] = await Promise.all([
+    // The table pages (`?page=`); the spreadsheet export reads the full list.
+    const pagination = parsePagination(query)
+
+    const [credentials, total, categories] = await Promise.all([
       prisma.credential.findMany({
         where,
         select: listSelect,
-        orderBy: [{ category: "asc" }, { label: "asc" }],
+        orderBy: [{ category: "asc" }, { label: "asc" }, { id: "asc" }],
+        ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
       }),
+      pagination ? prisma.credential.count({ where }) : Promise.resolve(0),
       // The category list drives the filter, so it comes from the data rather than a
       // hardcoded enum — new kinds of credential need no code change.
       prisma.credential.findMany({
@@ -71,6 +80,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       credentials: credentials.map(withoutNotes),
       categories: categories.map((row) => row.category).filter(Boolean),
+      ...(pagination
+        ? {
+            total,
+            page: pagination.page,
+            pageSize: pagination.pageSize,
+            totalPages: Math.max(1, Math.ceil(total / pagination.pageSize)),
+          }
+        : {}),
     })
   } catch (error) {
     console.error("[credentials] list failed:", error)

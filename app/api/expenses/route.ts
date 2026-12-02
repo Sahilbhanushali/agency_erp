@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireCan } from "@/lib/api-auth";
 import { createExpenseSchema } from "@/lib/validation/expense";
 import { ExpenseCategory, ExpenseStatus, PaymentMethod } from "@prisma/client";
+import { parsePagination } from "@/lib/pagination";
 
 export async function GET(request: NextRequest) {
   try {
@@ -42,55 +43,62 @@ export async function GET(request: NextRequest) {
         { title: { contains: search } },
         { notes: { contains: search } },
         { client: { name: { contains: search } } },
+        { client: { company: { contains: search } } },
         { project: { name: { contains: search } } },
       ];
     }
 
-    const expenses = await prisma.expense.findMany({
-      where,
-      include: {
-        client: {
-          select: { id: true, name: true, company: true, avatar: true },
-        },
-        project: {
-          select: { id: true, name: true },
-        },
-        user: {
-          select: { id: true, name: true, email: true },
-        },
-        recordedBy: {
-          select: { id: true, name: true, email: true },
-        },
-      },
-      orderBy: { date: "desc" },
-    });
+    const pagination = parsePagination(searchParams);
 
-    // Compute metrics
+    // Metrics are aggregated in the database over the same filters, so they cover every
+    // matching expense rather than only the page on screen.
+    const [expenses, total, sums, pendingCount] = await Promise.all([
+      prisma.expense.findMany({
+        where,
+        include: {
+          client: {
+            select: { id: true, name: true, company: true, avatar: true },
+          },
+          project: {
+            select: { id: true, name: true },
+          },
+          user: {
+            select: { id: true, name: true, email: true },
+          },
+          recordedBy: {
+            select: { id: true, name: true, email: true },
+          },
+        },
+        orderBy: [{ date: "desc" }, { id: "desc" }],
+        ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
+      }),
+      prisma.expense.count({ where }),
+      prisma.expense.groupBy({ by: ["category", "isBillable"], where, _sum: { amount: true } }),
+      prisma.expense.count({ where: { AND: [where, { status: "PENDING" as ExpenseStatus }] } }),
+    ]);
+
     let totalExpenses = 0;
     let billableExpenses = 0;
     let nonBillableExpenses = 0;
-    let pendingCount = 0;
     const categoryBreakdown: Record<string, number> = {};
-
-    for (const exp of expenses) {
-      const amt = Number(exp.amount || 0);
+    for (const row of sums) {
+      const amt = Number(row._sum.amount ?? 0);
       totalExpenses += amt;
-
-      if (exp.isBillable) {
-        billableExpenses += amt;
-      } else {
-        nonBillableExpenses += amt;
-      }
-
-      if (exp.status === "PENDING") {
-        pendingCount += 1;
-      }
-
-      categoryBreakdown[exp.category] = (categoryBreakdown[exp.category] || 0) + amt;
+      if (row.isBillable) billableExpenses += amt;
+      else nonBillableExpenses += amt;
+      categoryBreakdown[row.category] = (categoryBreakdown[row.category] || 0) + amt;
     }
 
     return NextResponse.json({
       expenses,
+      ...(pagination
+        ? {
+            total,
+            page: pagination.page,
+            pageSize: pagination.pageSize,
+            totalPages: Math.max(1, Math.ceil(total / pagination.pageSize)),
+          }
+        : {}),
       metrics: {
         totalExpenses,
         billableExpenses,
@@ -102,7 +110,7 @@ export async function GET(request: NextRequest) {
   } catch (error: any) {
     console.error("Failed to load expenses:", error);
     return NextResponse.json(
-      { error: "Failed to load expenses", details: error.message },
+      { error: "Failed to load expenses" },
       { status: 500 }
     );
   }

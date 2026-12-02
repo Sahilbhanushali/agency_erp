@@ -60,6 +60,8 @@ export interface BubbleProps {
   onInfo: (m: ChatMessage) => void
   /** Words being searched for in this thread, marked in the text. */
   searchTerms?: string[]
+  /** No actions at all — for reading someone else's conversation (chat oversight). */
+  readOnly?: boolean
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -153,6 +155,7 @@ export const MessageBubble = memo(function MessageBubble({
   onJumpTo,
   onInfo,
   searchTerms,
+  readOnly = false,
 }: BubbleProps) {
   if (m.type === "SYSTEM") {
     return (
@@ -321,6 +324,7 @@ export const MessageBubble = memo(function MessageBubble({
             <RotateCcw className="h-4 w-4" />
           </Button>
         ) : (
+          !readOnly &&
           !deleted &&
           !m.pending && (
             // Always focusable and visible on touch; on desktop it fades in on hover.

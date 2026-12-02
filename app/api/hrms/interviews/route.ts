@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireCan, requireSession } from "@/lib/api-auth";
+import { paginated, parsePagination } from "@/lib/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +37,11 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const interviews = await prisma.hrmsInterview.findMany({
+    const pagination = parsePagination(searchParams);
+    const findInterviews = () => prisma.hrmsInterview.findMany({
       where,
-      orderBy: { scheduledDate: "asc" },
+      orderBy: [{ scheduledDate: "asc" }, { id: "asc" }],
+      ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
       include: {
         candidate: {
           select: { id: true, name: true, email: true, phone: true, currentTitle: true },
@@ -57,10 +60,12 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(interviews);
-  } catch (error: any) {
+    if (!pagination) return NextResponse.json(await findInterviews());
+    const [interviews, total] = await Promise.all([findInterviews(), prisma.hrmsInterview.count({ where })]);
+    return NextResponse.json(paginated(interviews, total, pagination));
+  } catch (error) {
     console.error("Fetch interviews error:", error);
-    return NextResponse.json({ error: error.message || "Failed to fetch interviews" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to fetch interviews" }, { status: 500 });
   }
 }
 

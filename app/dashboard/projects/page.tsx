@@ -9,6 +9,7 @@ import { useEffect, useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PaginationBar } from "@/components/pagination-bar";
 import { Plus, Edit, Trash2, Eye, ToggleLeft, ToggleRight, Search, Loader2, AlertTriangle } from "lucide-react";
 import { toast } from "react-hot-toast";
 import Link from "next/link";
@@ -124,6 +125,8 @@ export default function ProjectsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"All" | "Active" | "Inactive">("Active");
   const [clientFilter, setClientFilter] = useState("All");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [monthFilter, setMonthFilter] = useState<string>(String(new Date().getMonth() + 1));
   const [yearFilter, setYearFilter] = useState<string>(String(new Date().getFullYear()));
   const [isToggling, setIsToggling] = useState<string | null>(null);
@@ -277,6 +280,15 @@ export default function ProjectsPage() {
     const matchesClient = clientFilter === "All" || projectCompanyName(project) === clientFilter;
     return matchesSearch && matchesStatus && matchesClient;
   });
+
+  // shortcut: pages in the browser because the summary figures above the table are
+  // computed from every filtered project's posts; move both to the server (and drop
+  // the API's 500-row cap) if an agency outgrows that.
+  const totalPages = Math.max(1, Math.ceil(filteredProjects.length / pageSize));
+  // Clamped rather than reset, so narrowing a filter can never strand the reader on an empty page.
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * pageSize;
+  const pagedProjects = filteredProjects.slice(pageStart, pageStart + pageSize);
 
   if (status === "loading" || permissionsLoading || projectsLoading) {
     return (
@@ -543,7 +555,7 @@ export default function ProjectsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredProjects.map((project, index) => {
+              {pagedProjects.map((project, index) => {
                 const metrics = getProjectPostMetrics(project);
                 const monthPosts = project.posts?.filter((post: any) => {
                   const dateStr = post.scheduledAt || post.createdAt;
@@ -566,7 +578,7 @@ export default function ProjectsPage() {
 
                 return (
                   <TableRow key={project.id}>
-                    <TableCell className="text-center font-medium text-muted-foreground">{index + 1}</TableCell>
+                    <TableCell className="text-center font-medium text-muted-foreground">{pageStart + index + 1}</TableCell>
                     <TableCell className="font-medium">
                       <div className="flex items-center gap-3">
                         {project.image ? (
@@ -713,6 +725,17 @@ export default function ProjectsPage() {
             })}
             </TableBody>
           </Table>
+          <div className="border-t border-border/70 p-2">
+            <PaginationBar
+              info={{ page: currentPage, pageSize, total: filteredProjects.length, totalPages }}
+              label="projects"
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          </div>
         </div>
       ) : (
           <div className="rounded-lg border border-border bg-card p-8 text-center sm:p-12">

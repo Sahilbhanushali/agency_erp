@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import toast from "react-hot-toast"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { format, isToday, isYesterday } from "date-fns"
 import {
@@ -9,6 +10,7 @@ import {
   Bell,
   BellOff,
   BellRing,
+  Eye,
   FileText,
   Loader2,
   MessageSquarePlus,
@@ -158,7 +160,7 @@ export function ChatApp({ meId }: { meId: number }) {
   }, [search])
 
   const loadMoreResults = async () => {
-    if (!results) return
+    if (!results || loadingMore || !results.hasMore) return
     setLoadingMore(true)
     try {
       const r = await fetch(`/api/chat/search?q=${encodeURIComponent(search.trim())}&offset=${results.messages.length}`)
@@ -225,6 +227,7 @@ export function ChatApp({ meId }: { meId: number }) {
 
   const canDirect = ready && can("chat", "create")
   const canGroup = ready && can("chat_groups", "create")
+  const canOversee = ready && can("chat_oversight", "read")
 
   return (
     <div className="flex h-[calc(100dvh-8.5rem)] min-h-[480px] overflow-hidden rounded-xl border border-border bg-card shadow-sm">
@@ -241,6 +244,11 @@ export function ChatApp({ meId }: { meId: number }) {
                 <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400" role="status">
                   <WifiOff className="h-3.5 w-3.5" aria-hidden /> Reconnecting…
                 </span>
+              )}
+              {canOversee && (
+                <Button variant="ghost" size="sm" asChild className="h-9 gap-1.5">
+                  <Link href="/dashboard/chat/all"><Eye className="h-4 w-4" aria-hidden /> All chats</Link>
+                </Button>
               )}
               <NotificationSettings />
             </div>
@@ -321,7 +329,14 @@ export function ChatApp({ meId }: { meId: number }) {
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          className="min-h-0 flex-1 overflow-y-auto"
+          onScroll={(e) => {
+            // Search hits page in as the reader nears the end; the button stays for keyboard users.
+            const el = e.currentTarget
+            if (results?.hasMore && !loadingMore && el.scrollHeight - el.scrollTop - el.clientHeight < 160) void loadMoreResults()
+          }}
+        >
           {results ? (
             <SearchResultsList
               results={results}

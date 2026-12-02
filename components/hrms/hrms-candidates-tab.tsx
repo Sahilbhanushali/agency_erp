@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar";
+import type { Paginated } from "@/lib/pagination";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -119,6 +121,9 @@ export function HrmsCandidatesTab({
   const [selectedJob, setSelectedJob] = useState("ALL");
   const [selectedStage, setSelectedStage] = useState("ALL");
   const [selectedSource, setSelectedSource] = useState("ALL");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ page: 1, pageSize: 20, total: 0, totalPages: 1 });
 
   // Create / Edit modal
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -196,11 +201,19 @@ export function HrmsCandidatesTab({
       if (selectedJob !== "ALL") params.set("jobOpeningId", selectedJob);
       if (selectedStage !== "ALL") params.set("stage", selectedStage);
       if (selectedSource !== "ALL") params.set("source", selectedSource);
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
 
       const res = await fetch(`/api/hrms/candidates?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to fetch candidates");
-      const data = await res.json();
-      setCandidates(data);
+      const data: Paginated<Candidate> = await res.json();
+      // A delete or a filter can leave this page past the end: step back to the last one.
+      if (data.items.length === 0 && page > data.totalPages) {
+        setPage(data.totalPages);
+        return;
+      }
+      setCandidates(data.items);
+      setPageInfo(data);
     } catch (e) {
       console.error(e);
       toast.error("Failed to load candidates");
@@ -252,7 +265,7 @@ export function HrmsCandidatesTab({
 
   useEffect(() => {
     fetchCandidates();
-  }, [selectedJob, selectedStage, selectedSource]);
+  }, [selectedJob, selectedStage, selectedSource, page, pageSize]);
 
   useEffect(() => {
     if (selectedCandidateId) {
@@ -478,12 +491,17 @@ export function HrmsCandidatesTab({
               placeholder="Search candidate name, email, tags..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && fetchCandidates()}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                // A new search starts from page 1; when already there, fetch directly.
+                if (page === 1) fetchCandidates();
+                else setPage(1);
+              }}
               className="h-8 pl-8 text-xs"
             />
           </div>
 
-          <Select value={selectedJob} onValueChange={setSelectedJob}>
+          <Select value={selectedJob} onValueChange={(v) => { setSelectedJob(v); setPage(1); }}>
             <SelectTrigger aria-label="All Jobs" className="h-8 text-xs w-[170px]">
               <SelectValue placeholder="All Jobs" />
             </SelectTrigger>
@@ -497,7 +515,7 @@ export function HrmsCandidatesTab({
             </SelectContent>
           </Select>
 
-          <Select value={selectedStage} onValueChange={setSelectedStage}>
+          <Select value={selectedStage} onValueChange={(v) => { setSelectedStage(v); setPage(1); }}>
             <SelectTrigger aria-label="All Stages" className="h-8 text-xs w-[150px]">
               <SelectValue placeholder="All Stages" />
             </SelectTrigger>
@@ -511,7 +529,7 @@ export function HrmsCandidatesTab({
             </SelectContent>
           </Select>
 
-          <Select value={selectedSource} onValueChange={setSelectedSource}>
+          <Select value={selectedSource} onValueChange={(v) => { setSelectedSource(v); setPage(1); }}>
             <SelectTrigger aria-label="All Sources" className="h-8 text-xs w-[130px]">
               <SelectValue placeholder="All Sources" />
             </SelectTrigger>
@@ -875,6 +893,17 @@ export function HrmsCandidatesTab({
           )}
         </div>
       )}
+
+      <PaginationBar
+        info={pageInfo}
+        isLoading={loading}
+        label="candidates"
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       {/* Candidate Profile Drawer Dialog */}
       <Dialog

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { usePermissions } from "@/hooks/use-permissions";
 import useSWR, { mutate } from "swr";
@@ -25,6 +25,10 @@ import toast from "react-hot-toast";
 import { getMediaUrl } from "@/lib/utils";
 import MediaPopup from "@/components/mediaPopup";
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog";
+import { PaginationBar } from "@/components/pagination-bar";
+import type { Paginated } from "@/lib/pagination";
+
+const SEARCH_DELAY_MS = 300;
 
 interface Client {
   id: string;
@@ -40,6 +44,8 @@ interface Client {
   projects: { id: string; isActive: boolean }[];
 }
 
+type ClientPage = Paginated<Client> & { stats: { totalClients: number; activeProjects: number } };
+
 const fetcher = async (url: string) => {
   const separator = url.includes("?") ? "&" : "?";
   const fullUrl = `${url}${separator}t=${Date.now()}`;
@@ -53,7 +59,7 @@ const fetcher = async (url: string) => {
     throw new Error(errorData.error || `HTTP ${response.status}`);
   }
   const data = await response.json();
-  if (!Array.isArray(data)) {
+  if (!data || !Array.isArray(data.items)) {
     throw new Error("Invalid client data format");
   }
   return data;
@@ -65,6 +71,9 @@ export default function ClientsPage() {
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [projectFilter, setProjectFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("NEWEST");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const { can, role: userRole, isLoading: isCheckingPermissions } = usePermissions();
   const [selectedLogo, setSelectedLogo] = useState<{ url: string; filename: string; type: string } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -84,17 +93,35 @@ export default function ClientsPage() {
    * "View-clients", which a role created in the permission matrix never holds.
    */
 
+  // Search, filters, sorting and paging all run on the server, so only one page is sent.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+      setPage(1);
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
+  const listQuery = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+    status: statusFilter,
+    projects: projectFilter,
+    sort: sortBy,
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+  }).toString();
   const clientsUrl = status !== "loading" && session && !isCheckingPermissions && can("clients", "read")
-    ? "/api/clients"
+    ? `/api/clients?${listQuery}`
     : null;
 
-  const { data: clients = [], error: clientsError, isLoading } = useSWR<Client[]>(
+  const { data: clientPage, error: clientsError, isLoading } = useSWR<ClientPage>(
     clientsUrl,
     fetcher,
     {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
       shouldRetryOnError: false,
+      keepPreviousData: true,
       onError: (error) => {
         console.error("Clients SWR error:", error);
         toast.error("Failed to load clients");
@@ -107,6 +134,13 @@ export default function ClientsPage() {
       mutate(clientsUrl);
     }
   }, [clientsUrl]);
+
+  const clients = clientPage?.items ?? [];
+
+  // A delete or a filter can leave this page past the end: step back to the last one.
+  useEffect(() => {
+    if (clientPage && clientPage.items.length === 0 && page > clientPage.totalPages) setPage(clientPage.totalPages);
+  }, [clientPage, page]);
 
   useEffect(() => {
     if (clientsError) {
@@ -127,7 +161,7 @@ export default function ClientsPage() {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || "Failed to delete client");
       }
-      await mutate("/api/clients");
+      if (clientsUrl) await mutate(clientsUrl);
       toast.success(`${clientName} deleted successfully!`);
     } catch (err: any) {
       toast.error(err.message || "Failed to delete client");
@@ -142,53 +176,7 @@ export default function ClientsPage() {
     }, 5000);
   };
 
-  const filteredClients = useMemo(() => {
-    if (!clients || !Array.isArray(clients)) return [];
-
-    let result = clients.filter((client) => {
-      const clientName = client.name || "";
-      const clientEmail = client.email || "";
-      const clientCompany = client.company || "";
-      const clientPhone = client.phone || "";
-
-      const matchesSearch =
-        !searchTerm.trim() ||
-        clientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        clientEmail.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        clientCompany.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        clientPhone.includes(searchTerm);
-
-      if (!matchesSearch) return false;
-
-      if (statusFilter !== "ALL") {
-        const clientStatus = (client.status || "ACTIVE").toUpperCase();
-        if (clientStatus !== statusFilter) return false;
-      }
-
-      if (projectFilter === "WITH_PROJECTS") {
-        const activeCount = client.projects?.filter((p) => p.isActive)?.length || 0;
-        if (activeCount === 0) return false;
-      } else if (projectFilter === "NO_PROJECTS") {
-        const totalProjects = client.projects?.length || 0;
-        if (totalProjects > 0) return false;
-      }
-
-      return true;
-    });
-
-    return result.sort((a, b) => {
-      if (sortBy === "OLDEST") {
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-      }
-      if (sortBy === "NAME_ASC") {
-        return (a.name || "").localeCompare(b.name || "");
-      }
-      if (sortBy === "NAME_DESC") {
-        return (b.name || "").localeCompare(a.name || "");
-      }
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
-  }, [clients, searchTerm, statusFilter, projectFilter, sortBy]);
+  const filteredClients = clients;
 
   const canManageClients = can("clients", "update");
   const canViewClients = can("clients", "read");
@@ -241,8 +229,8 @@ export default function ClientsPage() {
     );
   }
 
-  const totalClients = clients.length;
-  const activeProjectsCount = clients.reduce((sum, c) => sum + (c.projects?.filter(p => p.isActive)?.length || 0), 0);
+  const totalClients = clientPage?.stats.totalClients ?? 0;
+  const activeProjectsCount = clientPage?.stats.activeProjects ?? 0;
 
   return (
     <>
@@ -285,7 +273,7 @@ export default function ClientsPage() {
             <div className="size-2 rounded-full bg-blue-500" />
             <div className="flex flex-col">
               <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Filtered Results</span>
-              <span className="text-base font-bold tabular-nums text-foreground">{filteredClients.length}</span>
+              <span className="text-base font-bold tabular-nums text-foreground">{clientPage?.total ?? 0}</span>
             </div>
           </div>
         </div>
@@ -305,7 +293,7 @@ export default function ClientsPage() {
             </div>
 
             {/* Status Filter */}
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
               <SelectTrigger aria-label="Status" className="h-9 w-[130px] bg-background text-xs">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
@@ -317,7 +305,7 @@ export default function ClientsPage() {
             </Select>
 
             {/* Project Activity Filter */}
-            <Select value={projectFilter} onValueChange={setProjectFilter}>
+            <Select value={projectFilter} onValueChange={(v) => { setProjectFilter(v); setPage(1); }}>
               <SelectTrigger aria-label="Projects" className="h-9 w-[150px] bg-background text-xs">
                 <SelectValue placeholder="Projects" />
               </SelectTrigger>
@@ -329,7 +317,7 @@ export default function ClientsPage() {
             </Select>
 
             {/* Sort Filter */}
-            <Select value={sortBy} onValueChange={setSortBy}>
+            <Select value={sortBy} onValueChange={(v) => { setSortBy(v); setPage(1); }}>
               <SelectTrigger aria-label="Sort" className="h-9 w-[140px] bg-background text-xs">
                 <SelectValue placeholder="Sort" />
               </SelectTrigger>
@@ -350,6 +338,7 @@ export default function ClientsPage() {
                   setStatusFilter("ALL");
                   setProjectFilter("ALL");
                   setSortBy("NEWEST");
+                  setPage(1);
                 }}
                 className="h-9 text-xs text-muted-foreground hover:text-foreground"
               >
@@ -511,6 +500,19 @@ export default function ClientsPage() {
               </TableBody>
             </Table>
           </div>
+        )}
+
+        {clientPage && (
+          <PaginationBar
+            info={clientPage}
+            isLoading={isLoading}
+            label="clients"
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
         )}
       </div>
     </div>

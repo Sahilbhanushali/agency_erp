@@ -28,6 +28,9 @@ import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDia
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { CLIPBOARD_CLEAR_SECONDS, copySecret } from "@/lib/clipboard"
+import { PaginationBar, type PageInfo } from "@/components/pagination-bar"
+
+const SEARCH_DELAY_MS = 300
 
 /** Revealed secrets disappear from the screen (and memory) after this long. */
 const REVEAL_SECONDS = 30
@@ -38,6 +41,10 @@ export default function CredentialsPage() {
   const [searchTerm, setSearchTerm] = useState("")
   const [scope, setScope] = useState<"all" | "internal" | "client">("all")
   const [categoryFilter, setCategoryFilter] = useState<string>("all")
+  const [debouncedSearch, setDebouncedSearch] = useState("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [pageInfo, setPageInfo] = useState<PageInfo>({ page: 1, pageSize: 20, total: 0, totalPages: 1 })
   const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({})
   const [categories, setCategories] = useState<string[]>([])
   // Passwords are no longer part of the list payload. Each one is fetched on demand
@@ -57,13 +64,28 @@ export default function CredentialsPage() {
   const [isDeletingCredential, setIsDeletingCredential] = useState(false)
   
 
+  // Search, scope, category and paging all run on the server.
+  const listParams = () => {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
+    if (debouncedSearch) params.set("search", debouncedSearch)
+    if (scope !== "all") params.set("scope", scope)
+    if (categoryFilter !== "all") params.set("category", categoryFilter)
+    return params
+  }
+
   const fetchCredentials = async () => {
     try {
-      const res = await fetch("/api/credentials")
+      const res = await fetch(`/api/credentials?${listParams().toString()}`)
       if (res.ok) {
         const data = await res.json()
-        setCredentials(Array.isArray(data) ? data : (data.credentials ?? []))
-        if (!Array.isArray(data)) setCategories(data.categories ?? [])
+        // A delete or a filter can leave this page past the end: step back to the last one.
+        if (data.credentials.length === 0 && page > data.totalPages) {
+          setPage(data.totalPages)
+          return
+        }
+        setCredentials(data.credentials ?? [])
+        setCategories(data.categories ?? [])
+        setPageInfo({ page: data.page, pageSize: data.pageSize, total: data.total, totalPages: data.totalPages })
       }
     } catch (err) {
       console.error("Error fetching credentials:", err)
@@ -73,8 +95,16 @@ export default function CredentialsPage() {
   useLiveRefresh(fetchCredentials, ["Credential"])
 
   useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim())
+      setPage(1)
+    }, SEARCH_DELAY_MS)
+    return () => clearTimeout(t)
+  }, [searchTerm])
+
+  useEffect(() => {
     fetchCredentials()
-  }, [])
+  }, [page, pageSize, debouncedSearch, scope, categoryFilter])
 
   const handleSave = async (data: any) => {
     try {
@@ -154,25 +184,18 @@ export default function CredentialsPage() {
     setIsDialogOpen(true)
   }
 
-  // Search across everything that identifies a credential, not just the client —
-  // an internal login has no client to match on.
-  const filteredCredentials = credentials.filter((c) => {
-    const needle = searchTerm.trim().toLowerCase()
-    const matchesSearch =
-      !needle ||
-      [c.label, c.category, c.platform, c.userId, c.location, c.url, c.client?.name, c.project?.name]
-        .filter(Boolean)
-        .some((field: string) => field.toLowerCase().includes(needle))
-
-    const matchesScope =
-      scope === "all" || (scope === "internal" ? !c.clientId : !!c.clientId)
-    const matchesCategory = categoryFilter === "all" || c.category === categoryFilter
-
-    return matchesSearch && matchesScope && matchesCategory
-  })
+  // Already searched and filtered by the server.
+  const filteredCredentials = credentials
 
   const handleExport = async () => {
-    const exportData = credentials.map(cred => ({
+    // Every credential, not just the page on screen.
+    const res = await fetch("/api/credentials")
+    if (!res.ok) {
+      toast.error("Could not load credentials to export")
+      return
+    }
+    const { credentials: all } = await res.json()
+    const exportData = (all as any[]).map(cred => ({
       "Client Name": cred.client?.name || "",
       "Project Name": cred.project?.name || "",
       "Location": cred.location || "",
@@ -365,7 +388,7 @@ export default function CredentialsPage() {
             />
           </div>
 
-          <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)}>
+          <Select value={scope} onValueChange={(v) => { setScope(v as typeof scope); setPage(1) }}>
             <SelectTrigger className="h-9 w-[150px] text-xs" aria-label="Filter by scope">
               <SelectValue />
             </SelectTrigger>
@@ -377,7 +400,7 @@ export default function CredentialsPage() {
           </Select>
 
           {categories.length > 0 && (
-            <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1) }}>
               <SelectTrigger className="h-9 w-[170px] text-xs" aria-label="Filter by category">
                 <SelectValue />
               </SelectTrigger>
@@ -563,6 +586,16 @@ export default function CredentialsPage() {
               </TableBody>
             </Table>
           </div>
+
+          <PaginationBar
+            info={pageInfo}
+            label="credentials"
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size)
+              setPage(1)
+            }}
+          />
         </div>
 
       <CredentialFormDialog

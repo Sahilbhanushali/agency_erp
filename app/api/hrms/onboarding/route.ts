@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireCan, requireSession } from "@/lib/api-auth";
+import { paginated, parsePagination } from "@/lib/pagination";
 import { DEFAULT_ONBOARDING_CHECKLIST } from "@/lib/hrms/types";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +17,11 @@ export async function GET(request: NextRequest) {
     const where: any = {};
     if (status && status !== "ALL") where.status = status;
 
-    const records = await prisma.hrmsOnboarding.findMany({
+    const pagination = parsePagination(searchParams);
+    const findRecords = () => prisma.hrmsOnboarding.findMany({
       where,
-      orderBy: { joiningDate: "asc" },
+      orderBy: [{ joiningDate: "asc" }, { id: "asc" }],
+      ...(pagination ? { skip: pagination.skip, take: pagination.take } : {}),
       include: {
         candidate: {
           select: {
@@ -54,10 +57,12 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(records);
-  } catch (error: any) {
+    if (!pagination) return NextResponse.json(await findRecords());
+    const [records, total] = await Promise.all([findRecords(), prisma.hrmsOnboarding.count({ where })]);
+    return NextResponse.json(paginated(records, total, pagination));
+  } catch (error) {
     console.error("Fetch onboarding error:", error);
-    return NextResponse.json({ error: error.message || "Failed to fetch onboarding" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to fetch onboarding" }, { status: 500 });
   }
 }
 

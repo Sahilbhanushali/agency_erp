@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server"
 import { NextResponse } from "next/server"
 import { can, requireSession } from "@/lib/api-auth"
 import { prisma } from "@/lib/prisma"
-import { memberAccess } from "@/lib/chat/service"
+import { mayOversee, memberAccess } from "@/lib/chat/service"
 import { readFileForKey } from "@/lib/chat/storage"
 
 /**
@@ -43,8 +43,12 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   }
 
   const access = await memberAccess(att.message.conversationId, auth.userId)
-  if (!access) return notFound()
-  if (access.maxSeq !== null && att.message.seq > access.maxSeq) return notFound()
+  if (access) {
+    if (access.maxSeq !== null && att.message.seq > access.maxSeq) return notFound()
+  } else if (!(await mayOversee(auth.session, att.message.conversation.type))) {
+    // Not a member: only an overseer (chat_oversight:read) may read it, never in an approval thread.
+    return notFound()
+  }
 
   let file: { data: Buffer; size: number }
   try {
