@@ -4,6 +4,7 @@
 // the Tasks page can offer it as one tab beside the standalone task board. Reads
 // /api/work-queue.
 
+import { ClientLogo } from "@/components/tasks/client-logo";
 import { useState, useMemo, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation"; // Import Next.js hooks
@@ -82,6 +83,8 @@ interface ProjectGroup {
   projectId: string;
   projectName: string;
   clientName: string;
+  companyName?: string | null;
+  clientLogo?: string | null;
   tasks: Task[];
   stats: {
     total: number;
@@ -524,13 +527,20 @@ function EnhancedProjectCard({ project, onSelect }: { project: ProjectGroup; onS
     >
       <CardHeader className="pb-3 relative">
         <div className="flex items-start justify-between">
+          <ClientLogo
+            src={project.clientLogo}
+            name={project.companyName || project.clientName}
+            className="mr-3 size-10"
+          />
           <div className="min-w-0 flex-1">
             <CardTitle className="mb-1 line-clamp-2 text-base font-semibold tracking-tight text-foreground transition-colors group-hover:text-primary">
               {project.projectName}
             </CardTitle>
-            <div className="flex items-center gap-2">
-              <Users className="size-3.5 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">{project.clientName}</p>
+            <div className="flex min-w-0 items-center gap-2">
+              <Users className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <p className="truncate text-sm text-muted-foreground" title={project.companyName || project.clientName}>
+                {project.companyName || project.clientName}
+              </p>
             </div>
             <div className="flex items-center space-x-2 mt-2">
               <div className="rounded border border-primary/20 bg-primary/10 px-2 py-1 text-xs font-medium text-primary">
@@ -639,7 +649,12 @@ function ProjectTable({ projects, onSelectProject }: {
                       )}
                     </div>
                   </td>
-                  <td className="p-4 text-muted-foreground">{project.clientName}</td>
+                  <td className="p-4 text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <ClientLogo src={project.clientLogo} name={project.companyName || project.clientName} className="size-7" />
+                      <span className="truncate">{project.companyName || project.clientName}</span>
+                    </div>
+                  </td>
                   <td className="p-4 text-center">
                     <Badge variant="outline" className="border-border">{project.stats.total}</Badge>
                   </td>

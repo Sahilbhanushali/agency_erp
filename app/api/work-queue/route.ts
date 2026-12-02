@@ -31,8 +31,9 @@ interface Task {
     name?: string;
     client?: {
       name: string;
-      company?: string;
-      avatar?: string;
+      company: string | null;
+      /** Company logo, falling back to the client's photo; null when neither exists. */
+      avatar: string | null;
     };
   };
   assets: Array<{
@@ -86,7 +87,9 @@ interface ProjectGroup {
   projectId: string;
   projectName: string;
   clientName: string;
-  companyName: string;
+  companyName: string | null;
+  /** The client's logo/photo, for the project card. */
+  clientLogo: string | null;
   tasks: Task[];
   stats: {
     total: number;
@@ -262,8 +265,10 @@ export async function GET(request: Request) {
           name: post.project?.name,
           client: {
             name: post.project?.client?.name ?? 'No Client',
-            company: projectCompanyName(post.project) ?? 'No Company',
-            avatar: projectLogo(post.project) ?? 'No Avatar',
+            // null, not a placeholder string: 'No Avatar' was used as an <img src>
+            // (a broken image) and 'No Company' was shown as the company's name.
+            company: projectCompanyName(post.project),
+            avatar: projectLogo(post.project),
           },
         },
         assets: post.assets || [],
@@ -325,7 +330,8 @@ function groupTasksByProject(tasks: Task[]): ProjectGroup[] {
     const firstTask = projectTasks[0];
     const projectName = firstTask?.project?.name || 'Unassigned Tasks';
     const clientName = firstTask?.project?.client?.name || 'No Client';
-    const companyName = firstTask?.project?.client?.company || 'No Company';
+    const companyName = firstTask?.project?.client?.company ?? null;
+    const clientLogo = firstTask?.project?.client?.avatar ?? null;
 
     // Calculate stats
     const stats = calculateProjectStats(projectTasks);
@@ -335,6 +341,7 @@ function groupTasksByProject(tasks: Task[]): ProjectGroup[] {
       projectName,
       clientName,
       companyName,
+      clientLogo,
       tasks: projectTasks,
       stats,
     };

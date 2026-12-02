@@ -1,5 +1,6 @@
 "use client";
 
+import { ClientLogo } from "@/components/tasks/client-logo";
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
@@ -50,7 +51,7 @@ import {
 } from "@/components/ui/select";
 import { getMediaUrl } from "@/lib/utils";
 import RejectDialog from "@/components/posts/rejectDialog";
-import { projectCompanyName, projectLogo } from "@/lib/client-company";
+import { projectCompanyName } from "@/lib/client-company";
 
 export enum PostStatus {
   DRAFT = "DRAFT",
@@ -79,8 +80,8 @@ export interface KanbanTask {
     name?: string;
     client?: {
       name: string;
-      company?: string;
-      avatar?: string;
+      company?: string | null;
+      avatar?: string | null;
     };
   };
   assets: Array<{
@@ -598,13 +599,11 @@ export default function TaskKanbanBoard({
                         {/* Client info & Dropdown action */}
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            {projectLogo(task.project) ? (
-                              <img
-                                src={projectLogo(task.project) ?? undefined}
-                                alt="Client avatar"
-                                className="size-4 rounded-full object-cover shrink-0"
-                              />
-                            ) : null}
+                            <ClientLogo
+                              src={task.project?.client?.avatar}
+                              name={projectCompanyName(task.project) || task.project?.client?.name}
+                              className="size-5 border-0"
+                            />
                             <span className="text-xs font-semibold text-muted-foreground truncate">
                               {projectCompanyName(task.project) || task.project?.client?.name || "Client"}
                             </span>
