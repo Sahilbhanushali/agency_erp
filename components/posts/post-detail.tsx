@@ -1,5 +1,6 @@
 "use client";
 
+import { DriveThumbnail, isDriveLink } from "@/components/drive-link-preview";
 import { contentStatusLabel, statusLabel } from "@/lib/post-status";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -865,6 +866,9 @@ export function PostDetail({ post: initialPost, isPublicView = false }: PostDeta
                     <PresentationPreviewButton postId={post.id} asset={asset} />
                   </div>
                 </>
+              ) : asset.type === "link" && isDriveLink(asset.url) ? (
+                // Real thumbnail from Drive; click opens the full preview in-app.
+                <DriveThumbnail url={asset.url} title={asset.filename !== "drive.google.com" ? asset.filename : null} className="absolute inset-0" />
               ) : asset.type === "link" ? (
                 <a
                   href={asset.url}

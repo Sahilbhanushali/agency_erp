@@ -1,5 +1,6 @@
 "use client";
 
+import { DriveThumbnail, isDriveLink } from "@/components/drive-link-preview";
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
@@ -312,7 +313,9 @@ function MiniTaskCard({
                 key={asset.id}
                 className="w-14 h-14 rounded-lg overflow-hidden bg-muted border border-border shrink-0 flex items-center justify-center relative"
               >
-                {isLink ? (
+                {isLink && isDriveLink(asset.url) ? (
+                  <DriveThumbnail url={asset.url} title={asset.filename} compact />
+                ) : isLink ? (
                   <LinkIcon className="h-5 w-5 text-blue-500" />
                 ) : isVideo ? (
                   <div className="flex flex-col items-center justify-center text-muted-foreground">

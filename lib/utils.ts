@@ -1,3 +1,4 @@
+import { parseDriveLink } from "@/lib/drive-link";
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
 
@@ -60,11 +61,7 @@ export function getMediaUrl(url: string | null | undefined): string {
   return cleanPath;
 }
 
+/** Embeddable preview URL for any Google Drive/Docs link (see lib/drive-link.ts). */
 export function getGoogleDriveEmbedUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const match = url.match(/drive\.google\.com\/file\/d\/([^/]+)/);
-  if (match && match[1]) {
-    return `https://drive.google.com/file/d/${match[1]}/preview`;
-  }
-  return null;
+  return parseDriveLink(url)?.previewUrl ?? null;
 }
