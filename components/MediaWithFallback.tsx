@@ -1,3 +1,4 @@
+import { DriveEmbed } from "@/components/drive-link-preview";
 import { useState } from "react";
 import { AlertCircle, Link as LinkIcon } from "lucide-react";
 import MediaRenderer from "@/components/MediaRenderer";
@@ -42,31 +43,8 @@ export default function MediaWithFallback({
   if (asset.type === 'link') {
     const embedUrl = getGoogleDriveEmbedUrl(asset.url);
     if (embedUrl) {
-      return (
-        <div className="flex flex-col w-full h-full border border-border rounded overflow-hidden">
-          <div className="flex-1 relative">
-            <iframe
-              src={embedUrl}
-              className="absolute inset-0 w-full h-full border-0 object-cover"
-              allow="autoplay; encrypted-media"
-              allowFullScreen
-              title={asset.filename || "Google Drive Video"}
-            />
-          </div>
-          <div className="bg-muted/50 p-2 border-t border-border flex items-center gap-2 shrink-0">
-            <LinkIcon className="h-4 w-4 text-blue-500 shrink-0" />
-            <a 
-              href={asset.url} 
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="text-xs text-blue-600 hover:underline truncate"
-              title={asset.url}
-            >
-              {asset.filename || "Google Drive Link"}
-            </a>
-          </div>
-        </div>
-      );
+      // Any Drive/Docs link shape, with "Open" and an access hint (components/drive-link-preview.tsx).
+      return <DriveEmbed url={asset.url} title={asset.filename !== "drive.google.com" ? asset.filename : null} className={className} />;
     }
 
     return (

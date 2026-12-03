@@ -1,5 +1,7 @@
 "use client"
 
+import { parseDriveLink } from "@/lib/drive-link"
+import { DriveEmbed, isDriveLink } from "@/components/drive-link-preview"
 import { CLIENT_REVIEW_LABELS, clientReviewState, isClientDone } from "@/lib/posts/client-review"
 import { useState, useEffect } from "react"
 import Link from "next/link"
@@ -463,7 +465,13 @@ export function CustomerPostDetailView({
           <div className="lg:col-span-6 bg-slate-950 rounded-2xl p-4 sm:p-6 flex flex-col items-center justify-center space-y-4 border border-slate-900 shadow-sm overflow-hidden">
             {/* Media Container */}
             <div className="relative w-full aspect-square max-h-[520px] flex items-center justify-center rounded-xl overflow-hidden bg-black/40">
-              {mediaUrl ? (
+              {currentAsset && isDriveLink(currentAsset.url) ? (
+                <DriveEmbed
+                  url={currentAsset.url}
+                  title={currentAsset.filename !== "drive.google.com" ? currentAsset.filename : post.title}
+                  className="border-slate-800 bg-white"
+                />
+              ) : mediaUrl ? (
                 isVideo ? (
                   <video
                     src={mediaUrl}
@@ -548,18 +556,31 @@ export function CustomerPostDetailView({
                         : "border-transparent opacity-60 hover:opacity-100"
                     }`}
                   >
-                    <img
-                      src={getMediaUrl(asset.url)}
-                      alt={asset.filename}
-                      className="w-full h-full object-cover"
-                    />
+                    {parseDriveLink(asset.url) ? (
+                      parseDriveLink(asset.url)!.thumbnailUrl ? (
+                        <img
+                          src={parseDriveLink(asset.url)!.thumbnailUrl!}
+                          alt={asset.filename}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center bg-slate-800 text-xs font-semibold text-white">Drive</span>
+                      )
+                    ) : (
+                      <img
+                        src={getMediaUrl(asset.url)}
+                        alt={asset.filename}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </button>
                 ))}
               </div>
             )}
 
             {/* Visual Proofing & Fullscreen Buttons */}
-            {mediaUrl && !isVideo && (
+            {mediaUrl && !isVideo && !isDriveLink(currentAsset?.url) && (
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <Button
                   variant="secondary"

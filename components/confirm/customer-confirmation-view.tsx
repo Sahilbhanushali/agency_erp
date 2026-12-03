@@ -1,5 +1,6 @@
 "use client"
 
+import { DriveThumbnail, isDriveLink } from "@/components/drive-link-preview"
 import { CLIENT_REVIEW_LABELS, clientReviewState, isClientDone } from "@/lib/posts/client-review"
 import { useState, useEffect } from "react"
 import Link from "next/link"
@@ -963,7 +964,11 @@ function PostCard({
     <Card className="overflow-hidden border border-slate-200/90 hover:border-slate-300 hover:shadow-md transition-all bg-white rounded-2xl flex flex-col h-full group">
       {/* Large Media Preview Container */}
       <div className="relative aspect-square bg-slate-950 flex items-center justify-center overflow-hidden">
-        {mediaUrl ? (
+        {activeAsset && isDriveLink(activeAsset.url) ? (
+          // A Drive deliverable: its real thumbnail, opening the full preview. It used to
+          // be put straight into <img src>, which always showed as a broken image.
+          <DriveThumbnail url={activeAsset.url} title={activeAsset.filename !== "drive.google.com" ? activeAsset.filename : post.title} />
+        ) : mediaUrl ? (
           isVideo ? (
             <video
               src={mediaUrl}

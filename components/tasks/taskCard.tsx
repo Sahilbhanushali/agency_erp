@@ -1,3 +1,4 @@
+import { DriveEmbed } from "@/components/drive-link-preview";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -380,30 +381,10 @@ export default function TaskCard({
                   </div>
                 ) : currentAsset.type === 'link' ? (
                   getGoogleDriveEmbedUrl(currentAsset.url) ? (
-                    <div className="flex flex-col w-full h-full border border-border rounded overflow-hidden">
-                      <div className="flex-1 relative">
-                        <iframe
-                          src={getGoogleDriveEmbedUrl(currentAsset.url)!}
-                          className="absolute inset-0 w-full h-full border-0 object-cover"
-                          allow="autoplay; encrypted-media"
-                          allowFullScreen
-                          title={currentAsset.filename || "Google Drive Video"}
-                        />
-                      </div>
-                      <div className="bg-muted/50 p-2 border-t border-border flex items-center gap-2 shrink-0">
-                        <LinkIcon className="h-4 w-4 text-blue-500 shrink-0" />
-                        <a 
-                          href={currentAsset.url} 
-                          target="_blank" 
-                          rel="noopener noreferrer"
-                          className="text-xs text-blue-600 hover:underline truncate"
-                          title={currentAsset.url}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {currentAsset.filename || "Google Drive Link"}
-                        </a>
-                      </div>
-                    </div>
+                    <DriveEmbed
+                      url={currentAsset.url}
+                      title={currentAsset.filename !== "drive.google.com" ? currentAsset.filename : null}
+                    />
                   ) : (
                     <div className="flex flex-col items-center justify-center h-full w-full bg-muted/30 hover:bg-muted/50 transition-colors border border-border rounded p-4 group">
                       <LinkIcon className="h-10 w-10 text-blue-500 mb-2 group-hover:scale-110 transition-transform" />
