@@ -87,6 +87,8 @@ export default function UsersPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const [roleFilter, setRoleFilter] = useState("ALL")
+  /** Active accounts by default; deactivated ones are one click away (to reactivate). */
+  const [statusFilter, setStatusFilter] = useState<"active" | "inactive" | "all">("active")
   const [debouncedSearch, setDebouncedSearch] = useState("")
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -143,7 +145,7 @@ export default function UsersPage() {
 
   useEffect(() => {
     if (status === "authenticated") fetchUsers()
-  }, [status, page, pageSize, roleFilter, debouncedSearch])
+  }, [status, page, pageSize, roleFilter, statusFilter, debouncedSearch])
 
   const fetchUsers = async (opts?: { silent?: boolean }) => {
     try {
@@ -153,6 +155,7 @@ export default function UsersPage() {
       const params = new URLSearchParams({ includeInactive: "1", page: String(page), pageSize: String(pageSize) })
       if (debouncedSearch) params.set("search", debouncedSearch)
       if (roleFilter !== "ALL") params.set("role", roleFilter)
+      params.set("status", statusFilter)
       const response = await fetch(`/api/users?${params.toString()}`)
       if (!response.ok) {
         const errorData = await response.json()
@@ -623,7 +626,7 @@ const testSmtpConnection = async (config: SmtpConfig) => {
                 className="pl-9 h-9 text-xs bg-background"
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select value={roleFilter} onValueChange={(v) => { setRoleFilter(v); setPage(1) }}>
                 <SelectTrigger aria-label="Role" className="w-[140px] h-9 text-xs bg-background">
                   <SelectValue placeholder="Role" />
@@ -635,6 +638,22 @@ const testSmtpConnection = async (config: SmtpConfig) => {
                       {role.name}
                     </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={statusFilter}
+                onValueChange={(v) => {
+                  setStatusFilter(v as "active" | "inactive" | "all")
+                  setPage(1)
+                }}
+              >
+                <SelectTrigger aria-label="Account status" className="w-[130px] h-9 text-xs bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active" className="text-xs">Active users</SelectItem>
+                  <SelectItem value="inactive" className="text-xs">Inactive users</SelectItem>
+                  <SelectItem value="all" className="text-xs">All users</SelectItem>
                 </SelectContent>
               </Select>
               <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
@@ -748,7 +767,20 @@ const testSmtpConnection = async (config: SmtpConfig) => {
                 ))}
               </div>
             ) : users.length === 0 ? (
-              <div className="p-8 text-center text-xs text-muted-foreground">No users found.</div>
+              <div className="p-8 text-center text-xs text-muted-foreground">
+                {searchTerm || roleFilter !== "ALL"
+                  ? "No users match these filters."
+                  : statusFilter === "inactive"
+                    ? "No deactivated users."
+                    : statusFilter === "active"
+                      ? "No active users yet. Add a user to get started."
+                      : "No users yet. Add a user to get started."}
+                {statusFilter === "active" && (searchTerm || roleFilter !== "ALL") && (
+                  <button type="button" className="ml-1 font-medium text-primary hover:underline" onClick={() => { setStatusFilter("all"); setPage(1) }}>
+                    Include inactive users
+                  </button>
+                )}
+              </div>
             ) : (
               <Table>
                 <TableHeader className="bg-muted/40">

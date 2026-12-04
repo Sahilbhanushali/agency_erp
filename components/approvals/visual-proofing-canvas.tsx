@@ -19,6 +19,9 @@ import {
   Eye,
   Check,
   RotateCcw,
+  ImageOff,
+  ExternalLink,
+  Link as LinkIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +29,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getMediaUrl } from "@/lib/utils";
+import { assetKind, type AssetKind } from "@/lib/posts/asset-kind";
+import { DriveEmbed } from "@/components/drive-link-preview";
+import { PresentationFileCard } from "@/components/posts/presentation-file-card";
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog";
 
 export interface ProofAnnotationReply {
@@ -58,6 +64,9 @@ export interface ProofAnnotation {
 interface VisualProofingCanvasProps {
   postId: string;
   currentAssetUrl: string;
+  /** The asset's stored type and name, to tell an image from a video, Drive link, PDF or deck. */
+  currentAssetType?: string | null;
+  currentAssetFilename?: string | null;
   previousAssetUrl?: string | null;
   assetId?: string | null;
   currentAuthorName?: string;
@@ -68,6 +77,8 @@ interface VisualProofingCanvasProps {
 export function VisualProofingCanvas({
   postId,
   currentAssetUrl,
+  currentAssetType,
+  currentAssetFilename,
   previousAssetUrl,
   assetId,
   currentAuthorName = "Reviewer",
@@ -75,6 +86,13 @@ export function VisualProofingCanvas({
   canAnnotate = true,
 }: VisualProofingCanvasProps) {
   const [annotations, setAnnotations] = useState<ProofAnnotation[]>([]);
+  // Pins are positions on a picture, so they apply to images only. Everything else is
+  // shown with the viewer it needs; feedback on it goes through the workflow/discussion.
+  const kind = assetKind({ url: currentAssetUrl, type: currentAssetType, filename: currentAssetFilename });
+  const isImage = kind === "image";
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [currentAssetUrl]);
+  const pinsEnabled = canAnnotate && isImage && !imageFailed;
   const [loading, setLoading] = useState(true);
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [pendingPin, setPendingPin] = useState<{ x: number; y: number } | null>(null);
@@ -228,7 +246,7 @@ export function VisualProofingCanvas({
       {/* Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 p-2.5 rounded-lg border border-border/60">
         <div className="flex items-center gap-2">
-          {canAnnotate && (
+          {pinsEnabled && (
             <Button
               size="sm"
               variant={isAnnotating ? "default" : "outline"}
@@ -243,7 +261,7 @@ export function VisualProofingCanvas({
             </Button>
           )}
 
-          {previousAssetUrl && (
+          {previousAssetUrl && isImage && (
             <Button
               size="sm"
               variant={isCompareMode ? "secondary" : "ghost"}
@@ -289,7 +307,20 @@ export function VisualProofingCanvas({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Visual Canvas Area (8 cols or 12 cols) */}
         <div className="lg:col-span-8 flex flex-col items-center">
-          {isCompareMode && previousAssetUrl ? (
+          {!isImage ? (
+            <NonImageAsset kind={kind} url={currentAssetUrl} filename={currentAssetFilename} />
+          ) : imageFailed ? (
+            <div role="alert" className="flex h-[360px] w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center">
+              <ImageOff className="size-8 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm font-medium text-foreground">This file could not be displayed</p>
+              <p className="max-w-sm text-xs text-muted-foreground">
+                It may have been moved or deleted, or it is not an image. Open it directly to check.
+              </p>
+              <a href={getMediaUrl(currentAssetUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                Open file <ExternalLink className="size-3" aria-hidden="true" />
+              </a>
+            </div>
+          ) : isCompareMode && previousAssetUrl ? (
             /* Side-by-Side View */
             <div className="grid grid-cols-2 gap-3 w-full">
               <div className="flex flex-col items-center border border-border/70 rounded-lg p-2 bg-muted/20">
@@ -324,7 +355,8 @@ export function VisualProofingCanvas({
             >
               <img
                 src={getMediaUrl(currentAssetUrl)}
-                alt="Deliverable asset"
+                alt={currentAssetFilename || "Deliverable asset"}
+                onError={() => setImageFailed(true)}
                 className="max-h-[580px] w-auto object-contain block"
               />
 
@@ -569,7 +601,12 @@ export function VisualProofingCanvas({
                 {filteredAnnotations.length === 0 ? (
                   <div className="py-8 text-center text-xs text-muted-foreground">
                     No visual feedback pins placed yet.
-                    {canAnnotate && (
+                    {!isImage && (
+                      <p className="mt-1 text-xs">
+                        Pins can only be placed on images. Use “Request changes” or the post discussion to give feedback on this file.
+                      </p>
+                    )}
+                    {pinsEnabled && (
                       <p className="mt-1 text-xs text-primary">
                         Click "Drop Pin / Feedback" to tag annotations on the image.
                       </p>
@@ -627,5 +664,51 @@ export function VisualProofingCanvas({
         isLoading={isDeletingPin}
       />
     </div>
+  );
+}
+
+
+/** Viewer for anything that is not an image: Drive, video, PDF, presentation, other link. */
+function NonImageAsset({ kind, url, filename }: { kind: AssetKind; url: string; filename?: string | null }) {
+  const label = filename && filename !== "drive.google.com" ? filename : null;
+  if (kind === "drive") {
+    return <DriveEmbed url={url} title={label} className="h-[580px] w-full rounded-xl" />;
+  }
+  if (kind === "video") {
+    return (
+      <video src={getMediaUrl(url)} controls playsInline preload="metadata" className="max-h-[580px] w-full rounded-xl bg-black">
+        <a href={getMediaUrl(url)}>Download the video</a>
+      </video>
+    );
+  }
+  if (kind === "pdf") {
+    return (
+      <iframe
+        src={getMediaUrl(url)}
+        title={label ? `PDF: ${label}` : "PDF deliverable"}
+        className="h-[580px] w-full rounded-xl border border-border bg-white"
+      />
+    );
+  }
+  if (kind === "presentation") {
+    return (
+      <div className="h-[360px] w-full overflow-hidden rounded-xl border border-border">
+        <PresentationFileCard asset={{ url, filename }} />
+      </div>
+    );
+  }
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex h-[360px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center hover:bg-muted/50"
+    >
+      <LinkIcon className="size-8 text-primary" aria-hidden="true" />
+      <span className="line-clamp-2 text-sm font-medium text-foreground">{label || url}</span>
+      <span className="inline-flex items-center gap-1 text-xs text-primary">
+        Open link <ExternalLink className="size-3" aria-hidden="true" />
+      </span>
+    </a>
   );
 }

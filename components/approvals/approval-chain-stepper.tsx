@@ -87,6 +87,12 @@ export function ApprovalChainStepper({
 
   const steps = chain.steps;
   const currentStep = steps[chain.currentStageIndex];
+  // A round is "completed" either way it ends: approved, or sent back (changes requested
+  // or rejected). Only an approved round is approved — treating every completed round as
+  // approved is what showed "Approved & Ready" next to a "Changes Req." stage.
+  const approved = chain.isCompleted && chain.finalStatus === "APPROVED";
+  const sentBack = chain.finalStatus === "CHANGES_REQUESTED" || chain.finalStatus === "REJECTED";
+  const roundOpen = !chain.isCompleted && !sentBack;
 
   const handleDecisionSubmit = async () => {
     if (!decisionModal) return;
@@ -148,22 +154,26 @@ export function ApprovalChainStepper({
             Approval Workflow Chain
           </h4>
           <p className="text-xs text-muted-foreground">
-            {chain.isCompleted
+            {approved
               ? "All approval stages completed. Deliverable approved."
-              : `Currently waiting on Stage ${chain.currentStageIndex + 1}: ${
-                  STAGE_LABELS[currentStep?.stage]?.title || ""
-                }`}
+              : sentBack
+                ? `${chain.finalStatus === "REJECTED" ? "Rejected" : "Changes requested"} at Stage ${chain.currentStageIndex + 1}: ${
+                    STAGE_LABELS[currentStep?.stage]?.title || ""
+                  }. Resubmit the post to start a new review round.`
+                : `Currently waiting on Stage ${chain.currentStageIndex + 1}: ${
+                    STAGE_LABELS[currentStep?.stage]?.title || ""
+                  }`}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          {chain.isCompleted ? (
+          {approved ? (
             <Badge variant="success" className="text-xs">
               <CheckCircle2 className="size-3 mr-1" /> Approved & Ready
             </Badge>
-          ) : chain.finalStatus === "CHANGES_REQUESTED" ? (
+          ) : sentBack ? (
             <Badge variant="destructive" className="text-xs">
-              <AlertTriangle className="size-3 mr-1" /> Changes Requested
+              <AlertTriangle className="size-3 mr-1" /> {chain.finalStatus === "REJECTED" ? "Rejected" : "Changes Requested"}
             </Badge>
           ) : (
             <Badge variant="outline" className="text-xs">
@@ -171,7 +181,7 @@ export function ApprovalChainStepper({
             </Badge>
           )}
 
-          {!isClientView && (chain.isCompleted || chain.finalStatus === "CHANGES_REQUESTED") && (
+          {!isClientView && (chain.isCompleted || sentBack) && (
             <Button
               size="sm"
               variant="outline"
@@ -187,7 +197,7 @@ export function ApprovalChainStepper({
       {/* Stepper Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {steps.map((step, idx) => {
-          const isCurrent = idx === chain.currentStageIndex && !chain.isCompleted;
+          const isCurrent = idx === chain.currentStageIndex && roundOpen;
           const isPast = idx < chain.currentStageIndex || chain.isCompleted;
           const meta = STAGE_LABELS[step.stage] || {
             title: step.stage,

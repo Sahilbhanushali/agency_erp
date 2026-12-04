@@ -99,6 +99,8 @@ async function main() {
   const oldIds = oldProjects.map((p) => p.id)
   try {
     await prisma.$transaction([
+      // Files uploaded to seed posts while testing would otherwise block the reset.
+      prisma.asset.deleteMany({ where: { post: { projectId: { in: oldIds } } } }),
       prisma.post.deleteMany({ where: { projectId: { in: oldIds } } }),
       prisma.projectStrategy.deleteMany({ where: { projectId: { in: oldIds } } }),
       prisma.project.deleteMany({ where: { id: { in: oldIds } } }),
