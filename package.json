@@ -11,6 +11,8 @@
     "db:seed:dev": "node --env-file=.env prisma/seed-dev.mjs",
     "test:workflow": "node --test lib/posts/workflow-rules.test.mjs",
     "test:workflow:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-post-workflow.mjs",
+    "test:reports": "node --test lib/reports/metrics.test.mjs lib/reports/attribution.test.mjs",
+    "test:reports:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-performance-reports.mjs",
     "test:presentation": "node --test lib/posts/presentation-preview.test.ts",
     "test:credentials": "node --test lib/credentials/vault.test.ts",
     "test:ip": "node --test lib/rate-limit.test.ts",

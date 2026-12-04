@@ -20,7 +20,7 @@ export const ACTIONS = ["read", "create", "update", "delete"] as const
 export type CrudAction = (typeof ACTIONS)[number]
 
 /** Actions beyond CRUD that this app already distinguishes and must keep distinguishing. */
-export const EXTRA_ACTIONS = ["approve", "publish", "share", "convert", "reveal", "export", "status"] as const
+export const EXTRA_ACTIONS = ["approve", "publish", "share", "convert", "reveal", "export", "status", "read_own", "configure"] as const
 export type ExtraAction = (typeof EXTRA_ACTIONS)[number]
 
 export type Action = CrudAction | ExtraAction
@@ -165,10 +165,15 @@ export const MODULES: PermissionModule[] = [
       { action: "create", label: "Upload", legacy: ["Manage-assets"] },
       { action: "delete", label: "Delete", legacy: ["Manage-assets"] },
     ] },
-  { key: "reports", label: "Reports", href: "/dashboard/reports", group: "Delivery",
+  { key: "reports", label: "Team Performance", href: "/dashboard/performance", group: "Delivery",
     actions: [
+      // read: company-wide reports, including every employee's performance report.
       { action: "read", label: "Read", legacy: ["View-reports"] },
       { action: "export", label: "Export", legacy: ["View-reports"] },
+      /** One's own performance report only — for employees who may not see others'. */
+      { action: "read_own", label: "Own report", legacy: [] },
+      /** Edit performance-score weights and workload thresholds. */
+      { action: "configure", label: "Configure metrics", legacy: [] },
     ] },
 
   // ---- Agency ----

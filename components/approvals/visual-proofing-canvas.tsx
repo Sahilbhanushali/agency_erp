@@ -21,7 +21,6 @@ import {
   RotateCcw,
   ImageOff,
   ExternalLink,
-  Link as LinkIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,9 +28,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getMediaUrl } from "@/lib/utils";
-import { assetKind, type AssetKind } from "@/lib/posts/asset-kind";
-import { DriveEmbed } from "@/components/drive-link-preview";
-import { PresentationFileCard } from "@/components/posts/presentation-file-card";
+import { assetKind } from "@/lib/posts/asset-kind";
+import { AssetViewer } from "@/components/posts/asset-viewer";
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog";
 
 export interface ProofAnnotationReply {
@@ -308,7 +306,7 @@ export function VisualProofingCanvas({
         {/* Visual Canvas Area (8 cols or 12 cols) */}
         <div className="lg:col-span-8 flex flex-col items-center">
           {!isImage ? (
-            <NonImageAsset kind={kind} url={currentAssetUrl} filename={currentAssetFilename} />
+            <AssetViewer asset={{ url: currentAssetUrl, filename: currentAssetFilename, type: currentAssetType }} heightClass="h-[580px]" />
           ) : imageFailed ? (
             <div role="alert" className="flex h-[360px] w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center">
               <ImageOff className="size-8 text-muted-foreground" aria-hidden="true" />
@@ -667,48 +665,3 @@ export function VisualProofingCanvas({
   );
 }
 
-
-/** Viewer for anything that is not an image: Drive, video, PDF, presentation, other link. */
-function NonImageAsset({ kind, url, filename }: { kind: AssetKind; url: string; filename?: string | null }) {
-  const label = filename && filename !== "drive.google.com" ? filename : null;
-  if (kind === "drive") {
-    return <DriveEmbed url={url} title={label} className="h-[580px] w-full rounded-xl" />;
-  }
-  if (kind === "video") {
-    return (
-      <video src={getMediaUrl(url)} controls playsInline preload="metadata" className="max-h-[580px] w-full rounded-xl bg-black">
-        <a href={getMediaUrl(url)}>Download the video</a>
-      </video>
-    );
-  }
-  if (kind === "pdf") {
-    return (
-      <iframe
-        src={getMediaUrl(url)}
-        title={label ? `PDF: ${label}` : "PDF deliverable"}
-        className="h-[580px] w-full rounded-xl border border-border bg-white"
-      />
-    );
-  }
-  if (kind === "presentation") {
-    return (
-      <div className="h-[360px] w-full overflow-hidden rounded-xl border border-border">
-        <PresentationFileCard asset={{ url, filename }} />
-      </div>
-    );
-  }
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex h-[360px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center hover:bg-muted/50"
-    >
-      <LinkIcon className="size-8 text-primary" aria-hidden="true" />
-      <span className="line-clamp-2 text-sm font-medium text-foreground">{label || url}</span>
-      <span className="inline-flex items-center gap-1 text-xs text-primary">
-        Open link <ExternalLink className="size-3" aria-hidden="true" />
-      </span>
-    </a>
-  );
-}

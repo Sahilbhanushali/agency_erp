@@ -186,6 +186,8 @@ model User {
   jobsUpdated        ScheduledJob[]         @relation("JobsUpdated")
   createdTasks       Task[]                 @relation("CreatedTasks")
   assignedTasks      Task[]                 @relation("TaskAssignees")
+  taskEventsActed    TaskEvent[]            @relation("TaskEventActor")
+  taskEventsAbout    TaskEvent[]            @relation("TaskEventSubject")
   createdContracts   Contract[]             @relation("CreatedContracts")
   createdAnnotations ProofAnnotation[]      @relation("CreatedAnnotations")
   annotationReplies  ProofAnnotationReply[] @relation("UserReplies")
@@ -1666,12 +1668,15 @@ model Task {
   project    Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
   client     Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
   dailyTodos DailyTodo[]
+  events     TaskEvent[]
 
   @@index([status])
   @@index([dueDate])
   @@index([postId])
   @@index([projectId])
   @@index([clientId])
+  @@index([completedAt])
+  @@index([createdAt])
   @@map("tasks")
 }
 
@@ -3650,4 +3655,46 @@ model CanvasActivity {
 
   @@index([canvasId, createdAt])
   @@map("canvas_activities")
+}
+
+/// Append-only history of every task: creation, (un)assignment, status changes, due-date
+/// changes, completion and reopening. Reports read attribution and timing from here, so
+/// a reassigned task is credited to whoever held it, and a reopened task keeps its first
+/// completion. Written by the task routes (lib/tasks/events.ts); never updated or deleted
+/// by the app (rows go only with their task).
+model TaskEvent {
+  id        String   @id @default(cuid())
+  taskId    String
+  /// CREATED | ASSIGNED | UNASSIGNED | STATUS_CHANGED | DUE_DATE_CHANGED | COMPLETED | REOPENED
+  type      String
+  /// The person the event is about (ASSIGNED / UNASSIGNED).
+  userId    Int?
+  /// Who made the change.
+  actorId   Int?
+  fromValue String?
+  toValue   String?
+  createdAt DateTime @default(now())
+
+  task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user  User? @relation("TaskEventSubject", fields: [userId], references: [id], onDelete: SetNull)
+  actor User? @relation("TaskEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@index([userId, type, createdAt])
+  @@index([type, createdAt])
+  @@map("task_events")
+}
+
+/// Configurable inputs for the employee performance reports (single row, id "default").
+model ReportSettings {
+  id          String   @id @default("default")
+  /// { completion, onTime, quality, priority, workload } — percentages summing to 100.
+  weights     Json
+  /// { low, high, overloaded, minSample } — open-item thresholds and the minimum number
+  /// of items before a score is shown.
+  thresholds  Json
+  updatedById Int?
+  updatedAt   DateTime @updatedAt
+
+  @@map("report_settings")
 }

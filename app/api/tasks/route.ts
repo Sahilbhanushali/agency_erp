@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
 import { requireCan } from "@/lib/api-auth"
 import { logAuditAction } from "@/lib/audit"
+import { diffTaskEvents, recordTaskEvents, snapshotOf } from "@/lib/tasks/events"
 import { notifyTaskAssignees, taskSelect, validateTaskLinks } from "@/lib/tasks"
 import { TASK_PRIORITIES, TASK_STATUSES, taskSchema } from "@/lib/validation/task"
 import { clientIp } from "@/lib/rate-limit"
@@ -144,6 +145,8 @@ export async function POST(request: NextRequest) {
       },
       select: taskSelect,
     })
+
+    await recordTaskEvents(diffTaskEvents(task.id, null, snapshotOf(task), auth.userId))
 
     await notifyTaskAssignees(input.assigneeIds, task.id, task.title, auth.userId, {
       dueDate: task.dueDate,

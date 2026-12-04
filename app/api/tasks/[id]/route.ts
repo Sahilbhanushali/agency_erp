@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { can, requireCan, requireSession } from "@/lib/api-auth"
 import { logAuditAction } from "@/lib/audit"
+import { diffTaskEvents, recordTaskEvents, snapshotOf } from "@/lib/tasks/events"
 import {
   notifyTaskAssignees,
   notifyTaskStatusChange,
@@ -53,6 +54,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
         id: true,
         title: true,
         status: true,
+        dueDate: true,
         completedAt: true,
         createdById: true,
         postId: true,
@@ -60,6 +62,9 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       },
     })
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
+    // History for reports (TaskEvent): what this request changed, by whom.
+    const recordChanges = (after: Parameters<typeof snapshotOf>[0]) =>
+      recordTaskEvents(diffTaskEvents(id, snapshotOf(existing), snapshotOf(after), auth.userId))
 
     // `hasPermission` matches a legacy name exactly, so a role created in the
     // permission matrix — holding tasks:update and never "Manage-tasks" — was told it
@@ -85,6 +90,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       }
 
       const task = await applyUpdate(id, { status: selfParsed.data.status }, existing.status)
+      await recordChanges(task)
 
       // Sync blocker to linked daily todos if task is marked BLOCKED
       if (selfParsed.data.status === "BLOCKED" && selfParsed.data.blockerReason) {
@@ -153,6 +159,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       links.projectId === undefined ? input : { ...input, projectId: links.projectId },
       existing.status,
     )
+    await recordChanges(task)
 
     // Notify only people newly added to the task.
     if (input.assigneeIds) {

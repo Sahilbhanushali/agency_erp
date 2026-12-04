@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate post type
-    const validPostTypes: PostType[] = ['PHOTO', 'REEL', 'STORY', 'CAROUSEL', 'BLOG', 'CUSTOM', 'UNKNOWN'];
+    const validPostTypes: PostType[] = ['PHOTO', 'REEL', 'STORY', 'CAROUSEL', 'BLOG', 'CUSTOM', 'UNKNOWN', 'PPT'];
     if (!validPostTypes.includes(type)) {
       return NextResponse.json(
         { error: `Invalid content type. Must be one of: ${validPostTypes.join(', ')}` },
