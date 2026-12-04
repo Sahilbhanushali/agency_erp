@@ -49,7 +49,16 @@ export async function GET(request: NextRequest) {
     const includeInactive =
       canSeeFullRecords && searchParams.get("includeInactive") === "1"
 
-    let whereClause: Record<string, unknown> = includeInactive ? {} : { isActive: true }
+    // With access to deactivated accounts, `?status=active|inactive|all` narrows the list
+    // (the user-management filter); without it, only active accounts are ever returned.
+    const statusParam = searchParams.get("status")
+    let whereClause: Record<string, unknown> = !includeInactive
+      ? { isActive: true }
+      : statusParam === "active"
+        ? { isActive: true }
+        : statusParam === "inactive"
+          ? { isActive: false }
+          : {}
 
     if (roleParam) {
       // Support multiple roles: /api/users?role=Designer,Video%20Editor

@@ -46,8 +46,17 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
       orderBy: { createdAt: "desc" },
     });
 
+    // A new review round starts when the post is back in review (resubmitted after
+    // changes, or edited after approval) and its latest round is closed without an
+    // approval. Without this the old, closed round stayed on screen and every stage
+    // decision failed with "no open approval round" until someone pressed Reset Chain.
+    // The earlier round is kept, so its decisions remain part of the history.
+    const backInReview = post.status === "SUBMITTED" || post.status === "RESUBMITTED";
+    const roundClosedWithoutApproval = !!chain && chain.isCompleted && chain.finalStatus !== "APPROVED";
+    const needsNewRound = !chain || (backInReview && roundClosedWithoutApproval);
+
     // Created lazily on first view, but only for someone allowed to see the post.
-    if (!chain) {
+    if (needsNewRound) {
       const stages: ApprovalStageType[] = [ApprovalStageType.INTERNAL_LEAD, ApprovalStageType.ACCOUNT_MANAGER];
       if (post.requiresClientApproval) stages.push(ApprovalStageType.CLIENT);
       chain = await prisma.approvalChain.create({

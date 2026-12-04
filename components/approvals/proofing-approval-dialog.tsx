@@ -26,6 +26,7 @@ interface ProofingApprovalDialogProps {
     id: string;
     url: string;
     filename: string;
+    type?: string | null;
     isReference?: boolean;
     isEdited?: boolean;
   }>;
@@ -51,7 +52,9 @@ export function ProofingApprovalDialog({
   const displayAssets = deliverableAssets.length > 0 ? deliverableAssets : assets;
 
   const currentAsset = displayAssets[currentAssetIndex] || displayAssets[0];
-  const previousAsset = displayAssets.length > 1 ? displayAssets[1] : null;
+  // Side-by-side compare pairs the asset on screen with the next one in the list. It used
+  // to be asset #2 whatever was shown, so viewing asset #2 compared it with itself.
+  const previousAsset = displayAssets[currentAssetIndex + 1] ?? null;
 
   const fetchChain = async (opts?: { silent?: boolean }) => {
     if (!postId) return;
@@ -155,6 +158,8 @@ export function ProofingApprovalDialog({
             <VisualProofingCanvas
               postId={postId}
               currentAssetUrl={currentAsset.url}
+              currentAssetType={currentAsset.type}
+              currentAssetFilename={currentAsset.filename}
               previousAssetUrl={previousAsset?.url}
               assetId={currentAsset.id}
               canAnnotate={true}
