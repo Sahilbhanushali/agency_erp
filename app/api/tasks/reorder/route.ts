@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { requireCan } from "@/lib/api-auth"
 import { logAuditAction } from "@/lib/audit"
+import { diffTaskEvents, recordTaskEvents } from "@/lib/tasks/events"
 import { taskReorderSchema } from "@/lib/validation/task"
 import { clientIp } from "@/lib/rate-limit"
 
@@ -40,6 +41,7 @@ export async function PATCH(request: NextRequest) {
       select: { id: true, status: true },
     })
     const moved = before.filter((task) => task.status !== status)
+    const movedIds = new Set(moved.map((task) => task.id))
 
     await prisma.$transaction(
       ordered.map((id, position) =>
@@ -48,10 +50,24 @@ export async function PATCH(request: NextRequest) {
           data: {
             position,
             status,
-            // Keep completedAt honest when a card is dragged into or out of Done.
-            ...(status === "DONE" ? { completedAt: new Date() } : { completedAt: null }),
+            // completedAt changes only for cards that actually crossed into or out of
+            // Done. It used to be re-stamped on EVERY card in the destination column, so
+            // reordering the Done column rewrote when old tasks were finished.
+            ...(movedIds.has(id) ? (status === "DONE" ? { completedAt: new Date() } : { completedAt: null }) : {}),
           },
         }),
+      ),
+    )
+
+    // History for reports: each card that changed status.
+    await recordTaskEvents(
+      moved.flatMap((task) =>
+        diffTaskEvents(
+          task.id,
+          { status: task.status, dueDate: null, assigneeIds: [] },
+          { status, dueDate: null, assigneeIds: [] },
+          auth.userId,
+        ),
       ),
     )
 

@@ -29,6 +29,7 @@ import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDia
 import useSWR, { mutate as globalMutate } from 'swr';
 import { getMediaUrl } from '@/lib/utils';
 import { STAGE_LABELS, stageOf, type WorkflowStatus } from '@/lib/posts/workflow-rules';
+import { assetKind } from '@/lib/posts/asset-kind';
 import { projectCompanyName, projectLogo } from "@/lib/client-company";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useDiscussionUnread } from "@/hooks/use-discussion-unread";
@@ -257,6 +258,7 @@ const ApprovalTab: React.FC = () => {
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [proofingPost, setProofingPost] = useState<Post | null>(null);
   const [viewingAssets, setViewingAssets] = useState<string | null>(null);
+  const [viewingAssetId, setViewingAssetId] = useState<string | null>(null);
   const [statusChangeDialog, setStatusChangeDialog] = useState<{ postId: string; statusType?: "content" | "design" | "designerHead" } | null>(null);
   const [selectedStatus, setSelectedStatus] = useState<string>('DRAFT');
   const [actionComment, setActionComment] = useState<string>('');
@@ -781,12 +783,25 @@ const ApprovalTab: React.FC = () => {
                         size="sm" 
                         variant="outline" 
                         className="text-xs h-8"
-                        onClick={() => currentAsset && setImageModal({ 
-                          src: getMediaUrl(currentAsset.url), 
-                          alt: currentAsset.filename, 
-                          postId: approval.post.id, 
-                          assetId: currentAsset.id 
-                        })}
+                        // A post with nothing uploaded used to show an enabled button that did nothing.
+                        disabled={!currentAsset}
+                        title={currentAsset ? undefined : "No design uploaded for this post yet"}
+                        onClick={() => {
+                          if (!currentAsset) return;
+                          // The image editor draws on a picture. Drive links, videos, PDFs and
+                          // decks open in the asset viewer instead of a broken image.
+                          if (assetKind(currentAsset) === "image") {
+                            setImageModal({
+                              src: getMediaUrl(currentAsset.url),
+                              alt: currentAsset.filename,
+                              postId: approval.post.id,
+                              assetId: currentAsset.id,
+                            });
+                          } else {
+                            setViewingAssetId(currentAsset.id);
+                            setViewingAssets(approval.post.id);
+                          }
+                        }}
                       >
                         <Eye className="mr-1.5 size-3.5" />
                         Asset
@@ -832,7 +847,10 @@ const ApprovalTab: React.FC = () => {
                         </DropdownMenuItem>
 
                         <DropdownMenuItem
-                          onClick={() => setViewingAssets(approval.post.id)}
+                          onClick={() => {
+                            setViewingAssetId(null);
+                            setViewingAssets(approval.post.id);
+                          }}
                           className="cursor-pointer"
                         >
                           <FileText className="mr-2 h-4 w-4" />
@@ -923,6 +941,7 @@ const ApprovalTab: React.FC = () => {
       <AssetsDialog
         viewingAssets={viewingAssets}
         setViewingAssets={setViewingAssets}
+        initialAssetId={viewingAssetId}
         posts={approvals.map((approval: any) => approval.post)}
         handleVideoPlay={() => {}}
       />

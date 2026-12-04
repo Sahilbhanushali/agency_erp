@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation"
 import { signOut, useSession } from "next-auth/react"
 import { useTheme } from "next-themes"
 import {
-  BarChart3,
   Building2,
   Calendar,
   CheckCircle,
@@ -40,6 +39,7 @@ import {
   MessagesSquare,
   FileCheck2,
   Palette,
+  Gauge,
 } from "lucide-react"
 import { useBreadcrumbs } from "@/lib/route-labels"
 import { useStuckOverlayGuard } from "@/hooks/use-stuck-overlay-guard"
@@ -85,6 +85,8 @@ type NavigationItem = {
   allowedRoles?: string[]
   /** A specific `module:action` this entry needs, when reading the module is not enough. */
   need?: string
+  /** Shown when the user holds ANY of these (e.g. company-wide OR own-only reports). */
+  needAny?: string[]
   subItems?: { name: string; href: string; icon: any }[]
 }
 
@@ -97,7 +99,7 @@ const navigation: NavigationItem[] = [
   { name: "Canvas & Mood Boards", href: "/dashboard/canvas", module: "canvas", icon: Palette },
   { name: "Calendar", href: "/dashboard/calendar", module: "calendar", icon: Calendar, permissions: ["View-calender"] },
   { name: "Pending Approvals", href: "/dashboard/approvals", module: "approvals", icon: FileClock, permissions: ["Manage-approvals"] },
-  { name: "Reports", href: "/dashboard/reports", module: "reports", icon: BarChart3, permissions: ["View-reports"] },
+  { name: "Team Performance", href: "/dashboard/performance", icon: Gauge, needAny: ["reports:read", "reports:read_own"] },
   { name: "Social Accounts", href: "/dashboard/social/accounts", module: "social_accounts", icon: Share2 },
   { name: "Social Insights", href: "/dashboard/social/insights", module: "social_accounts", icon: TrendingUp },
   { name: "Leads Pipeline", href: "/dashboard/leads", module: "leads", icon: Target, allowedRoles: ["ADMIN", "MANAGER", "TEAM_LEAD"] },
@@ -119,7 +121,7 @@ const navigation: NavigationItem[] = [
 
 const navigationGroups = [
   { label: "Overview", names: ["Dashboard"] },
-  { label: "Delivery", names: ["My Tasks", "My Day", "Chat", "Projects", "Canvas & Mood Boards", "Calendar", "Pending Approvals", "Reports", "Social Accounts", "Social Insights"] },
+  { label: "Delivery", names: ["My Tasks", "My Day", "Chat", "Projects", "Canvas & Mood Boards", "Calendar", "Pending Approvals", "Team Performance", "Social Accounts", "Social Insights"] },
   { label: "Agency", names: ["Leads Pipeline", "Clients", "Contracts & SOW", "Expenses & Margins", "Companies", "Quotations", "Invoices", "User Management", "Document Verification", "Recruitment & HRMS", "Attendance & Leaves", "Payroll", "Utilities", "Credentials"] },
   { label: "Preferences", names: ["Settings"] },
 ]
@@ -245,6 +247,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   // permission the page and its API enforce, so a visible link always leads somewhere
   // the user can actually open — and a hidden one is never the only protection.
   const filteredNavigation = navigation.filter((item) => {
+    if (item.needAny) return item.needAny.some((p) => grantedActions.includes(p))
     if (item.need) return grantedActions.includes(item.need)
     if (item.module) return accessibleModules.includes(item.module)
     // Entries not yet mapped to a module fall back to the legacy names.

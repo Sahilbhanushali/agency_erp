@@ -75,7 +75,8 @@ async function main() {
   const designer = await grant(
     "Designer",
     "Seed: read and update posts",
-    ids((n) => ["posts:read", "posts:update", "projects:read"].includes(n)),
+    // reports:read_own: a designer may see their own performance report, nobody else's.
+    ids((n) => ["posts:read", "posts:update", "projects:read", "tasks:read", "tasks:update", "reports:read_own"].includes(n)),
   )
 
   // ── Accounts (upserted; users are never deleted) ─────────────────────────────────
@@ -102,6 +103,8 @@ async function main() {
       // Files uploaded to seed posts while testing would otherwise block the reset.
       prisma.asset.deleteMany({ where: { post: { projectId: { in: oldIds } } } }),
       prisma.post.deleteMany({ where: { projectId: { in: oldIds } } }),
+      // Seed tasks are tagged by title; their history (task_events) cascades with them.
+      prisma.task.deleteMany({ where: { title: { startsWith: "[SEED-TASK]" } } }),
       prisma.projectStrategy.deleteMany({ where: { projectId: { in: oldIds } } }),
       prisma.project.deleteMany({ where: { id: { in: oldIds } } }),
       prisma.client.deleteMany({ where: { email: { endsWith: CLIENT_DOMAIN } } }),
@@ -206,9 +209,78 @@ async function main() {
     data: { title: "Archived — must never be counted", type: "PHOTO", projectId: inactive.id, contentStatus: "APPROVED", status: "POSTED" },
   })
 
+  // ── Tasks with history (for the performance reports) ───────────────────────────────
+  // Deterministic outcomes per person, with TaskEvent history written as the app would.
+  const DAYMS = 86_400_000
+  // Anchored to LAST month so every date is in the past and "last_month" reports are fixed.
+  const monthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1, 10)
+  const at = (offsetDays) => new Date(monthStart.getTime() + offsetDays * DAYMS)
+  const actor = admin?.id ?? mgr.id
+  let taskCount = 0
+  const makeTask = async ({ title, who, assignedDay, dueDay, doneDay, status, priority = "MEDIUM", project = projects[0], history = [] }) => {
+    const created = at(assignedDay)
+    const completedAt = status === "DONE" && doneDay != null ? at(doneDay) : null
+    const task = await prisma.task.create({
+      data: {
+        title: `[SEED-TASK] ${title}`,
+        status,
+        priority,
+        dueDate: dueDay == null ? null : new Date(new Date(at(dueDay)).setHours(0, 0, 0, 0)),
+        completedAt,
+        createdAt: created,
+        createdById: actor,
+        projectId: project.id,
+        assignees: { connect: [{ id: who.id }] },
+      },
+    })
+    const events = [
+      { type: "CREATED", toValue: "TODO", createdAt: created },
+      { type: "ASSIGNED", userId: who.id, createdAt: created },
+      ...history,
+    ]
+    if (status === "IN_PROGRESS" || status === "DONE" || status === "BLOCKED") {
+      events.push({ type: "STATUS_CHANGED", fromValue: "TODO", toValue: "IN_PROGRESS", createdAt: new Date(created.getTime() + 4 * 3_600_000) })
+    }
+    if (completedAt) events.push({ type: "STATUS_CHANGED", fromValue: "IN_PROGRESS", toValue: "DONE", createdAt: completedAt }, { type: "COMPLETED", createdAt: completedAt })
+    await prisma.taskEvent.createMany({ data: events.map((e) => ({ taskId: task.id, actorId: actor, ...e })) })
+    taskCount++
+    return task
+  }
+  // Manager: mostly on time, one late, one overdue, one with no due date, one cancelled.
+  await makeTask({ title: "Q4 media plan", who: mgr, assignedDay: 1, dueDay: 4, doneDay: 3, status: "DONE", priority: "HIGH" })
+  await makeTask({ title: "Client kickoff deck", who: mgr, assignedDay: 2, dueDay: 5, doneDay: 5, status: "DONE", priority: "URGENT" })
+  await makeTask({ title: "Influencer shortlist", who: mgr, assignedDay: 3, dueDay: 6, doneDay: 9, status: "DONE" })
+  await makeTask({ title: "Budget reconciliation", who: mgr, assignedDay: 4, dueDay: 7, doneDay: 7, status: "DONE", priority: "LOW", project: projects[1] })
+  await makeTask({ title: "Retainer renewal notes", who: mgr, assignedDay: 5, doneDay: 8, status: "DONE", project: projects[1] })
+  await makeTask({ title: "Competitor audit", who: mgr, assignedDay: 6, dueDay: 8, status: "IN_PROGRESS", priority: "HIGH" })
+  await makeTask({ title: "Old campaign wrap-up", who: mgr, assignedDay: 2, dueDay: 30, status: "CANCELLED" })
+  // Designer: one blocked, one reopened after completion, one taken over from the manager-nc.
+  await makeTask({ title: "Story template set", who: des, assignedDay: 1, dueDay: 3, doneDay: 2, status: "DONE" })
+  await makeTask({ title: "Carousel resize pack", who: des, assignedDay: 2, dueDay: 4, doneDay: 6, status: "DONE", priority: "HIGH" })
+  await makeTask({ title: "Logo lockups", who: des, assignedDay: 3, dueDay: 20, status: "BLOCKED", priority: "URGENT" })
+  await makeTask({
+    title: "Reel cover frames", who: des, assignedDay: 4, dueDay: 9, status: "IN_PROGRESS",
+    history: [
+      { type: "STATUS_CHANGED", fromValue: "IN_PROGRESS", toValue: "DONE", createdAt: at(6) },
+      { type: "COMPLETED", createdAt: at(6) },
+      { type: "REOPENED", toValue: "IN_PROGRESS", createdAt: at(7) },
+      { type: "STATUS_CHANGED", fromValue: "DONE", toValue: "IN_PROGRESS", createdAt: at(7) },
+    ],
+  })
+  // Reassigned: manager-nc held it first, the designer finished it.
+  const handover = await makeTask({ title: "Festive banner set", who: des, assignedDay: 5, dueDay: 10, doneDay: 9, status: "DONE", project: projects[1] })
+  await prisma.taskEvent.createMany({
+    data: [
+      { taskId: handover.id, type: "ASSIGNED", userId: mgrNc.id, actorId: actor, createdAt: at(4) },
+      { taskId: handover.id, type: "UNASSIGNED", userId: mgrNc.id, actorId: actor, createdAt: at(5) },
+    ],
+  })
+  // Manager (no create): a light load with one open item.
+  await makeTask({ title: "Weekly analytics digest", who: mgrNc, assignedDay: 6, dueDay: 13, status: "TODO" })
+
   const perMonth = projects.length * STAGES.length
   console.log(`✓ roles: Manager (${canonical.length} perms), Manager (no create) (${canonical.length - 1}), Designer`)
-  console.log(`✓ ${clients.length} clients, ${projects.length} active projects + 1 inactive, ${created + 1} posts`)
+  console.log(`✓ ${clients.length} clients, ${projects.length} active projects + 1 inactive, ${created + 1} posts, ${taskCount} tasks with history`)
   console.log("")
   console.log(`Expected Content Pipeline for the current month (${perMonth} posts, strategy total 24):`)
   console.log(`  ADMIN, manager@seed.test           written 20 · approved 12 · pending 4 · changes 2 · resubmitted 2`)
