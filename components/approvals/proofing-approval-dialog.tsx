@@ -32,6 +32,8 @@ interface ProofingApprovalDialogProps {
   }>;
   isClientView?: boolean;
   onUpdate?: () => void;
+  /** Open on this asset (e.g. the one clicked on a card) instead of the first. */
+  initialAssetId?: string | null;
 }
 
 export function ProofingApprovalDialog({
@@ -43,6 +45,7 @@ export function ProofingApprovalDialog({
   assets = [],
   isClientView = false,
   onUpdate,
+  initialAssetId = null,
 }: ProofingApprovalDialogProps) {
   const [chain, setChain] = useState<ApprovalChain | null>(null);
   const [loadingChain, setLoadingChain] = useState(false);
@@ -50,6 +53,14 @@ export function ProofingApprovalDialog({
 
   const deliverableAssets = assets.filter((a) => !a.isReference);
   const displayAssets = deliverableAssets.length > 0 ? deliverableAssets : assets;
+
+  // Each time the dialog opens, start on the asset that was clicked (or the first).
+  useEffect(() => {
+    if (!open) return;
+    const i = initialAssetId ? displayAssets.findIndex((a) => a.id === initialAssetId) : -1;
+    setCurrentAssetIndex(i >= 0 ? i : 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open / asset change
+  }, [open, initialAssetId]);
 
   const currentAsset = displayAssets[currentAssetIndex] || displayAssets[0];
   // Side-by-side compare pairs the asset on screen with the next one in the list. It used
