@@ -28,3 +28,19 @@ export function assetKind(asset: { url?: string | null; filename?: string | null
   // Uploaded files without a recognisable type are almost always images in this app.
   return "image"
 }
+
+/**
+ * A picture of the asset that feedback pins can be placed on, or null when there is none.
+ * Uploaded images are used as they are. A Drive *file* (usually a photo) is shown through
+ * Google's full-size thumbnail, so reviewers can pin corrections on Drive deliverables too —
+ * pins are stored as percentages, so any faithful rendering of the picture works. Docs,
+ * Slides, folders etc. have no single picture to pin on and use the live preview instead.
+ */
+export function pinnableImageUrl(asset: { url?: string | null; filename?: string | null; type?: string | null }): string | null {
+  const kind = assetKind(asset)
+  if (kind === "image") return asset.url ?? null
+  if (kind !== "drive") return null
+  const drive = parseDriveLink(asset.url)
+  if (!drive || (drive.kind !== "file" && drive.kind !== "drawing") || !drive.thumbnailUrl) return null
+  return drive.thumbnailUrl.replace("sz=w1000", "sz=w2000")
+}

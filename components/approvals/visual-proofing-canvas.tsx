@@ -28,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getMediaUrl } from "@/lib/utils";
-import { assetKind } from "@/lib/posts/asset-kind";
+import { pinnableImageUrl } from "@/lib/posts/asset-kind";
 import { AssetViewer } from "@/components/posts/asset-viewer";
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog";
 
@@ -84,13 +84,23 @@ export function VisualProofingCanvas({
   canAnnotate = true,
 }: VisualProofingCanvasProps) {
   const [annotations, setAnnotations] = useState<ProofAnnotation[]>([]);
-  // Pins are positions on a picture, so they apply to images only. Everything else is
-  // shown with the viewer it needs; feedback on it goes through the workflow/discussion.
-  const kind = assetKind({ url: currentAssetUrl, type: currentAssetType, filename: currentAssetFilename });
-  const isImage = kind === "image";
+  // Pins are positions on a picture. Uploaded images and Drive photos (via Google's
+  // thumbnail) have one; everything else is shown with the viewer it needs.
+  const pinSrc = pinnableImageUrl({ url: currentAssetUrl, type: currentAssetType, filename: currentAssetFilename });
+  const isDrive = !!pinSrc && /^https?:\/\//i.test(pinSrc) && pinSrc.includes("drive.google.com/thumbnail");
+  const previousPinSrc = previousAssetUrl ? pinnableImageUrl({ url: previousAssetUrl }) : null;
   const [imageFailed, setImageFailed] = useState(false);
-  useEffect(() => setImageFailed(false), [currentAssetUrl]);
+  // Drive files can also be opened in Google's live preview (e.g. to play a video).
+  const [showLivePreview, setShowLivePreview] = useState(false);
+  useEffect(() => {
+    setImageFailed(false);
+    setShowLivePreview(false);
+  }, [currentAssetUrl]);
+  // A Drive picture that can't load (usually not shared "Anyone with the link") falls back
+  // to the live preview, which explains access and offers "Open in Drive".
+  const isImage = !!pinSrc && !showLivePreview && !(isDrive && imageFailed);
   const pinsEnabled = canAnnotate && isImage && !imageFailed;
+  const media = (src: string) => (/^https?:\/\//i.test(src) && src.includes("drive.google.com") ? src : getMediaUrl(src));
   const [loading, setLoading] = useState(true);
   const [isAnnotating, setIsAnnotating] = useState(false);
   const [pendingPin, setPendingPin] = useState<{ x: number; y: number } | null>(null);
@@ -259,7 +269,22 @@ export function VisualProofingCanvas({
             </Button>
           )}
 
-          {previousAssetUrl && isImage && (
+          {isDrive && !imageFailed && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setShowLivePreview(!showLivePreview);
+                setIsAnnotating(false);
+                setPendingPin(null);
+              }}
+              className="text-xs h-8"
+            >
+              {showLivePreview ? "Back to pinning" : "Live Drive preview"}
+            </Button>
+          )}
+
+          {previousPinSrc && isImage && (
             <Button
               size="sm"
               variant={isCompareMode ? "secondary" : "ghost"}
@@ -318,14 +343,14 @@ export function VisualProofingCanvas({
                 Open file <ExternalLink className="size-3" aria-hidden="true" />
               </a>
             </div>
-          ) : isCompareMode && previousAssetUrl ? (
+          ) : isCompareMode && previousPinSrc ? (
             /* Side-by-Side View */
             <div className="grid grid-cols-2 gap-3 w-full">
               <div className="flex flex-col items-center border border-border/70 rounded-lg p-2 bg-muted/20">
                 <span className="text-xs font-semibold text-muted-foreground mb-2">Previous Version (v1)</span>
                 <div className="relative max-h-[500px] w-full flex items-center justify-center">
                   <img
-                    src={getMediaUrl(previousAssetUrl)}
+                    src={media(previousPinSrc)}
                     alt="Previous revision"
                     className="max-h-[500px] w-auto object-contain rounded shadow-sm"
                   />
@@ -335,7 +360,7 @@ export function VisualProofingCanvas({
                 <span className="text-xs font-semibold text-primary mb-2">Current Deliverable (Latest)</span>
                 <div className="relative max-h-[500px] w-full flex items-center justify-center">
                   <img
-                    src={getMediaUrl(currentAssetUrl)}
+                    src={media(pinSrc!)}
                     alt="Current deliverable"
                     className="max-h-[500px] w-auto object-contain rounded shadow-sm"
                   />
@@ -352,8 +377,9 @@ export function VisualProofingCanvas({
               }`}
             >
               <img
-                src={getMediaUrl(currentAssetUrl)}
+                src={media(pinSrc!)}
                 alt={currentAssetFilename || "Deliverable asset"}
+                referrerPolicy="no-referrer"
                 onError={() => setImageFailed(true)}
                 className="max-h-[580px] w-auto object-contain block"
               />
@@ -601,7 +627,11 @@ export function VisualProofingCanvas({
                     No visual feedback pins placed yet.
                     {!isImage && (
                       <p className="mt-1 text-xs">
-                        Pins can only be placed on images. Use “Request changes” or the post discussion to give feedback on this file.
+                        {showLivePreview
+                          ? "Switch “Back to pinning” to place pins on this photo."
+                          : isDrive && imageFailed
+                            ? "This Drive file can’t be shown for pinning — share it as “Anyone with the link” in Drive. Until then, use “Request changes” or the post discussion."
+                            : "Pins can be placed on images and Drive photos. Use “Request changes” or the post discussion to give feedback on this file."}
                       </p>
                     )}
                     {pinsEnabled && (
