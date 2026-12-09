@@ -29,7 +29,8 @@ import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDia
 import useSWR, { mutate as globalMutate } from 'swr';
 import { getMediaUrl } from '@/lib/utils';
 import { STAGE_LABELS, stageOf, type WorkflowStatus } from '@/lib/posts/workflow-rules';
-import { assetKind } from '@/lib/posts/asset-kind';
+import { assetKind, pinnableImageUrl } from '@/lib/posts/asset-kind';
+import { DriveProofThumbnail } from '@/components/approvals/drive-proof-thumbnail';
 import { projectCompanyName, projectLogo } from "@/lib/client-company";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useDiscussionUnread } from "@/hooks/use-discussion-unread";
@@ -257,6 +258,12 @@ const ApprovalTab: React.FC = () => {
   const [imageModal, setImageModal] = useState<{ src: string; alt: string; postId: string; assetId: string } | null>(null);
   const [selectedPost, setSelectedPost] = useState<Post | null>(null);
   const [proofingPost, setProofingPost] = useState<Post | null>(null);
+  // Which asset the proofing dialog opens on (the one clicked on the card).
+  const [proofingAssetId, setProofingAssetId] = useState<string | null>(null);
+  const openProofing = (post: Post, assetId?: string | null) => {
+    setProofingAssetId(assetId ?? null);
+    setProofingPost(post);
+  };
   const [viewingAssets, setViewingAssets] = useState<string | null>(null);
   const [viewingAssetId, setViewingAssetId] = useState<string | null>(null);
   const [statusChangeDialog, setStatusChangeDialog] = useState<{ postId: string; statusType?: "content" | "design" | "designerHead" } | null>(null);
@@ -697,18 +704,33 @@ const ApprovalTab: React.FC = () => {
                 <div className="relative aspect-square bg-muted">
                   {nonReferenceAssets.length > 0 && currentAsset ? (
                     <>
-                      <MediaWithFallback
-                        asset={currentAsset}
-                        isVideo={isVideo}
-                        // showFitControl={true}
-                        className="w-full h-full transition-transform duration-300 group-hover:scale-105"
-                        onImageClick={(url, filename) => setImageModal({ 
-                          src: url || getMediaUrl(currentAsset.url), 
-                          alt: filename || currentAsset.filename, 
-                          postId: approval.post.id, 
-                          assetId: currentAsset.id 
-                        })}
-                      />
+                      {(() => {
+                        const media = (
+                          <MediaWithFallback
+                            asset={currentAsset}
+                            isVideo={isVideo}
+                            className="w-full h-full transition-transform duration-300 group-hover:scale-105"
+                            onImageClick={(url, filename) => setImageModal({
+                              src: url || getMediaUrl(currentAsset.url),
+                              alt: filename || currentAsset.filename,
+                              postId: approval.post.id,
+                              assetId: currentAsset.id
+                            })}
+                          />
+                        );
+                        // A Drive photo opens the proofing view (pins + comments), not Google Drive.
+                        const driveSrc = assetKind(currentAsset) === "drive" ? pinnableImageUrl(currentAsset) : null;
+                        return driveSrc ? (
+                          <DriveProofThumbnail
+                            key={currentAsset.id}
+                            url={currentAsset.url}
+                            src={driveSrc}
+                            title={currentAsset.filename}
+                            onOpen={() => openProofing(approval.post, currentAsset.id)}
+                            fallback={media}
+                          />
+                        ) : media;
+                      })()}
                       {nonReferenceAssets.length > 1 && (
                         <>
                           <Button
@@ -773,7 +795,7 @@ const ApprovalTab: React.FC = () => {
                     <div className="flex flex-wrap gap-1.5">
                       <Button
                         size="sm"
-                        onClick={() => setProofingPost(approval.post)}
+                        onClick={() => openProofing(approval.post, currentAsset?.id)}
                         className="text-xs h-8"
                       >
                         <FileCheck2 className="mr-1.5 size-3.5" />
@@ -790,7 +812,10 @@ const ApprovalTab: React.FC = () => {
                           if (!currentAsset) return;
                           // The image editor draws on a picture. Drive links, videos, PDFs and
                           // decks open in the asset viewer instead of a broken image.
-                          if (assetKind(currentAsset) === "image") {
+                          // Drive photos are reviewed (pinned) in the proofing view.
+                          if (assetKind(currentAsset) === "drive" && pinnableImageUrl(currentAsset)) {
+                            openProofing(approval.post, currentAsset.id);
+                          } else if (assetKind(currentAsset) === "image") {
                             setImageModal({
                               src: getMediaUrl(currentAsset.url),
                               alt: currentAsset.filename,
@@ -824,7 +849,7 @@ const ApprovalTab: React.FC = () => {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="text-sm rounded-lg w-52">
                         <DropdownMenuItem
-                          onClick={() => setProofingPost(approval.post)}
+                          onClick={() => openProofing(approval.post, currentAsset?.id)}
                           className="cursor-pointer font-medium text-primary"
                         >
                           <FileCheck2 className="mr-2 h-4 w-4" />
@@ -1067,6 +1092,7 @@ const ApprovalTab: React.FC = () => {
           postTitle={proofingPost.title}
           projectName={proofingPost.project?.name}
           assets={proofingPost.assets}
+          initialAssetId={proofingAssetId}
           onUpdate={() => {
             mutate();
             globalMutate((key: string) => typeof key === 'string' && key.startsWith('/api/posts'), undefined, { revalidate: true });

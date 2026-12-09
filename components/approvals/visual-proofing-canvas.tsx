@@ -331,7 +331,18 @@ export function VisualProofingCanvas({
         {/* Visual Canvas Area (8 cols or 12 cols) */}
         <div className="lg:col-span-8 flex flex-col items-center">
           {!isImage ? (
-            <AssetViewer asset={{ url: currentAssetUrl, filename: currentAssetFilename, type: currentAssetType }} heightClass="h-[580px]" />
+            <div className="w-full space-y-2">
+              {isDrive && imageFailed && (
+                <div role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-foreground">
+                  <ImageOff className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  <p>
+                    <span className="font-medium">Pins aren’t available for this Drive file.</span> Google only lets the app show the picture when the file is shared as
+                    “Anyone with the link”. Change that in Drive (Share → General access), then reopen this review to pin corrections.
+                  </p>
+                </div>
+              )}
+              <AssetViewer asset={{ url: currentAssetUrl, filename: currentAssetFilename, type: currentAssetType }} heightClass="h-[580px]" />
+            </div>
           ) : imageFailed ? (
             <div role="alert" className="flex h-[360px] w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 p-6 text-center">
               <ImageOff className="size-8 text-muted-foreground" aria-hidden="true" />
