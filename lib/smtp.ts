@@ -101,9 +101,11 @@ function fromEnv(): ResolvedSmtp | null {
 
 /** The active, verified SMTP configuration saved in the app's settings, if any. */
 async function fromDatabase(): Promise<ResolvedSmtp | null> {
+  // The organization's chosen mailbox first; before one is chosen, the most recently
+  // updated verified mailbox (the old behaviour) so existing installs keep sending.
   const config = await prisma.smtpDetails.findFirst({
     where: { isActive: true, isVerified: true },
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ isOrgDefault: "desc" }, { updatedAt: "desc" }],
     select: { host: true, port: true, username: true, password: true, encryption: true },
   })
   if (!config?.host || !config.username || !config.password) return null

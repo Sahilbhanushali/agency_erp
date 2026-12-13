@@ -1,7 +1,8 @@
 "use client"
 
 import { jsonFetcher } from "@/lib/fetcher";
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import useSWR from "swr"
 import toast from "react-hot-toast"
 import {
@@ -57,7 +58,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import TaskForm from "@/components/tasks/task-form"
 import TaskDetail from "@/components/tasks/task-detail"
-import { Assignees, DueDate, LinkedTo, PriorityBadge, ProjectChip } from "@/components/tasks/task-chrome"
+import { Assignees, DueDate, isOverdue, LinkedTo, PriorityBadge, ProjectChip } from "@/components/tasks/task-chrome"
 import {
   TASK_PRIORITY_LABELS,
   TASK_STATUS_LABELS,
@@ -98,11 +99,28 @@ export interface TaskPerms {
   delete: boolean
 }
 
+/** Late work is visible from across the board, not only in its date: a coloured edge. */
+const attentionEdge = (task: Task) =>
+  isOverdue(task) ? "border-l-4 border-l-destructive" : task.status === "BLOCKED" ? "border-l-4 border-l-amber-500" : ""
+
+const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+/** This month and the 11 before it, for the "Done in …" filter. */
+const RECENT_MONTHS = Array.from({ length: 12 }, (_, i) => {
+  const d = new Date()
+  d.setDate(1)
+  d.setMonth(d.getMonth() - i)
+  return { key: monthKey(d), label: i === 0 ? "this month" : d.toLocaleDateString("en-GB", { month: "short", year: "numeric" }) }
+})
+
 export default function TaskBoard({ perms }: { perms: TaskPerms }) {
   // Dragging a card changes its status, which is an update. Creating and deleting are
   // separate permissions, so a read+update role gets a working board with no New task
   // button and no delete action.
   const canManage = perms.update
+  // Filters can arrive in the URL (dashboard KPIs, report drill-downs), e.g.
+  // ?scope=all&projectId=…&due=overdue&status=DONE&task=<id to open>.
+  const params = useSearchParams()
+  const fromUrl = (k: string) => params.get(k) || null
   const [viewMode, setViewMode] = useState<ViewMode>("kanban")
   const [search, setSearch] = useState("")
   const [priority, setPriority] = useState<string>("ALL")
@@ -110,19 +128,51 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
    * Whose tasks the board shows. Defaults to the viewer's own work — opening the board
    * on everyone's tasks buries what the person is actually responsible for.
    */
-  const [scope, setScope] = useState<TaskScope>("mine")
+  const [scope, setScope] = useState<TaskScope>(() => {
+    const v = fromUrl("scope")
+    return v === "all" || v === "assignedByMe" ? v : "mine"
+  })
   // One set of filters for every view, held here so switching Kanban ⇄ Cards ⇄ Table
   // keeps them. All of them are applied by the API, not in the browser.
-  const [projectId, setProjectId] = useState<string>("ALL")
-  const [statusFilter, setStatusFilter] = useState<string>("ALL")
+  const [projectId, setProjectId] = useState<string>(() => fromUrl("projectId") ?? "ALL")
+  const [statusFilter, setStatusFilter] = useState<string>(() => fromUrl("status") ?? "ALL")
   const [assigneeId, setAssigneeId] = useState<string>("ALL")
-  const [due, setDue] = useState<string>("ALL")
+  /**
+   * Which month's work to show, for every status: due in it, created in it (no due date),
+   * or completed in it. Defaults to this month so the board doesn't pile up with every
+   * task ever. Overdue work from earlier months is counted and offered separately.
+   */
+  const [finishedIn, setFinishedIn] = useState<string>(() => {
+    const v = fromUrl("month") ?? fromUrl("finishedIn")
+    return v === "ALL" || (v && /^\d{4}-\d{2}$/.test(v)) ? v : monthKey(new Date())
+  })
+  const [due, setDue] = useState<string>(() => {
+    const v = fromUrl("due")
+    return v && ["overdue", "today", "week", "none"].includes(v) ? v : "ALL"
+  })
   const [page, setPage] = useState(1)
   const [dragging, setDragging] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<TaskStatus | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Task | null>(null)
   const [viewing, setViewing] = useState<Task | null>(null)
+  // ?task=<id> opens that task, wherever the link came from.
+  const linkedTaskId = fromUrl("task")
+  useEffect(() => {
+    if (!linkedTaskId) return
+    let cancelled = false
+    fetch(`/api/tasks/${linkedTaskId}`)
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}))
+        if (cancelled) return
+        if (res.ok && body.task) setViewing(body.task)
+        else toast.error(res.status === 404 ? "That task no longer exists." : body.error ?? "Couldn't open that task.")
+      })
+      .catch(() => !cancelled && toast.error("Couldn't open that task."))
+    return () => {
+      cancelled = true
+    }
+  }, [linkedTaskId])
   const [deleting, setDeleting] = useState<Task | null>(null)
   const [busy, setBusy] = useState(false)
   const [blockingTarget, setBlockingTarget] = useState<{
@@ -146,6 +196,7 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
   // "Assigned to me" already fixes the assignee; a specific person narrows "Everyone".
   if (assigneeId !== "ALL" && scope !== "mine") query.set("assigneeId", assigneeId)
   if (due !== "ALL") query.set("due", due)
+  if (finishedIn !== "ALL") query.set("month", finishedIn)
 
   const { data: projectOptions } = useSWR<{ projects?: { id: string; name: string; client: string | null }[] }>(
     "/api/projects?view=options",
@@ -166,7 +217,7 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
       setPage(1)
     }
 
-  const { data, error, isLoading, mutate } = useSWR<{ tasks: Task[]; total: number; error?: string }>(
+  const { data, error, isLoading, mutate } = useSWR<{ tasks: Task[]; total: number; earlierOverdue?: number; error?: string }>(
     `/api/tasks?${query}`,
     fetcher,
     { keepPreviousData: true },
@@ -476,7 +527,7 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs">
+        <div className="relative w-full min-w-[220px] flex-1 sm:max-w-xs">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label="Search tasks"
@@ -557,6 +608,20 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
           </Select>
         )}
 
+        <Select value={finishedIn} onValueChange={withReset(setFinishedIn)}>
+          <SelectTrigger className="w-[170px]" aria-label="Month" title="Tasks due, created (if undated) or completed in this month">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {RECENT_MONTHS.map((m) => (
+              <SelectItem key={m.key} value={m.key}>
+                {m.label === "this month" ? "This month" : m.label}
+              </SelectItem>
+            ))}
+            <SelectItem value="ALL">All months</SelectItem>
+          </SelectContent>
+        </Select>
+
         <Select value={due} onValueChange={withReset(setDue)}>
           <SelectTrigger className="w-[150px]" aria-label="Filter by due date">
             <SelectValue />
@@ -613,6 +678,27 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
           </Button>
         )}
       </div>
+
+      {/* A month view hides unfinished work due before it; never let that go unnoticed. */}
+      {finishedIn !== "ALL" && (data?.earlierOverdue ?? 0) > 0 && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-sm">
+          <span className="flex items-center gap-2 text-foreground">
+            <AlertTriangle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+            {data!.earlierOverdue} overdue task{data!.earlierOverdue === 1 ? "" : "s"} from earlier months {data!.earlierOverdue === 1 ? "isn't" : "aren't"} shown in this month.
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setFinishedIn("ALL")
+              setDue("overdue")
+              setPage(1)
+            }}
+          >
+            Show overdue tasks
+          </Button>
+        </div>
+      )}
 
       {tasks.length === 0 ? (
         <Card>
@@ -707,7 +793,7 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
                         setDragging(null)
                         setDropTarget(null)
                       }}
-                      className={`rounded-lg border border-border bg-card p-3 text-left shadow-sm transition-opacity ${
+                      className={`rounded-lg border border-border bg-card p-3 text-left shadow-sm transition-opacity ${attentionEdge(task)} ${
                         dragging === task.id ? "opacity-40" : ""
                       } ${canManage ? "cursor-grab active:cursor-grabbing" : ""}`}
                     >
@@ -761,7 +847,7 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
       ) : viewMode === "cards" ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {tasks.map((task) => (
-            <Card key={task.id} className={task.status === "DONE" ? "opacity-70" : ""}>
+            <Card key={task.id} className={`${task.status === "DONE" ? "opacity-70" : ""} ${attentionEdge(task)}`}>
               <CardContent className="space-y-3 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <button
@@ -816,7 +902,7 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
                 </TableHeader>
                 <TableBody>
                   {tasks.map((task) => (
-                    <TableRow key={task.id} className={task.status === "DONE" ? "opacity-70" : ""}>
+                    <TableRow key={task.id} className={`${task.status === "DONE" ? "opacity-70" : ""} ${isOverdue(task) ? "bg-destructive/[0.04]" : ""}`}>
                       <TableCell>
                         <button
                           type="button"

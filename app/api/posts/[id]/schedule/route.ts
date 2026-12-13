@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { requireSession } from "@/lib/api-auth"
 import { assertPostAccess, transitionPost, workflowErrorResponse } from "@/lib/posts/workflow"
 import { isSchedulable, type WorkflowStatus } from "@/lib/posts/workflow-rules"
+import { recordPostEvent } from "@/lib/posts/events"
 
 const bodySchema = z.object({
   scheduledAt: z.string().datetime({ offset: true }).nullable(),
@@ -37,7 +38,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   try {
     const post = await prisma.post.findUnique({
       where: { id: postId },
-      select: { status: true, requiresClientApproval: true, version: true },
+      select: { status: true, requiresClientApproval: true, version: true, scheduledAt: true },
     })
     if (!post) return NextResponse.json({ error: "Post not found" }, { status: 404 })
     const state = { status: post.status as WorkflowStatus, requiresClientApproval: post.requiresClientApproval }
@@ -67,6 +68,16 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     })
     if (count === 0) {
       return NextResponse.json({ error: "This post changed meanwhile. Refresh and try again." }, { status: 409 })
+    }
+    if ((post.scheduledAt?.getTime() ?? null) !== (scheduledAt?.getTime() ?? null)) {
+      await recordPostEvent({
+        postId,
+        type: "PLANNED_DATE_CHANGED",
+        actorId: auth.userId,
+        actorName: auth.session.user?.name ?? null,
+        fromValue: post.scheduledAt?.toISOString() ?? null,
+        toValue: scheduledAt?.toISOString() ?? null,
+      })
     }
     return NextResponse.json({
       post: { id: postId, status: post.status, version: post.version },

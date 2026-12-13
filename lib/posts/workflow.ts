@@ -1,4 +1,5 @@
 import { Prisma, type PostStatus } from "@prisma/client"
+import { appUrl, sendTemplateInBackground, usersAsRecipients } from "@/lib/mail/send"
 import type { Session } from "next-auth"
 import { NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
@@ -384,6 +385,51 @@ async function afterTransition(
       link: `/dashboard/projects/posts/${post.id}`,
     })),
   })
+
+  // The same people get an email (templates in lib/mail/templates.ts). Best-effort: a
+  // mail problem never undoes or fails the decision that was just recorded.
+  const key = EMAIL_TEMPLATE[action]
+  if (key) {
+    const nextStep =
+      action === "APPROVE"
+        ? post.requiresClientApproval
+          ? "It now goes to the client for approval."
+          : "It's ready to schedule."
+        : ""
+    const scheduled = action === "SCHEDULE" || action === "RESCHEDULE"
+      ? await prisma.post.findUnique({ where: { id: post.id }, select: { scheduledAt: true } })
+      : null
+    sendTemplateInBackground({
+      key,
+      to: await usersAsRecipients(userIds),
+      actorId: input.actor.type === "USER" ? actorId : null,
+      entity: { type: "Post", id: post.id },
+      vars: {
+        postTitle: post.title,
+        projectName: full.project.name,
+        postUrl: appUrl(`/dashboard/projects/posts/${post.id}`),
+        actorName: actorName ?? (input.actor.type === "CLIENT" ? "The client" : "Someone"),
+        reason: input.reason?.trim() || "No reason was given.",
+        nextStep,
+        publishDate: scheduled?.scheduledAt
+          ? scheduled.scheduledAt.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })
+          : "",
+      },
+    })
+  }
+}
+
+/** Which workflow decisions also send an email, and with which template. */
+const EMAIL_TEMPLATE: Partial<Record<WorkflowAction, string>> = {
+  SUBMIT: "post.submitted",
+  APPROVE: "post.approved",
+  REJECT: "post.rejected",
+  REQUEST_CHANGES: "post.changes_requested",
+  CLIENT_APPROVE: "post.client_approved",
+  CLIENT_REQUEST_CHANGES: "post.client_changes_requested",
+  SCHEDULE: "post.scheduled",
+  RESCHEDULE: "post.scheduled",
+  PUBLISH: "post.published",
 }
 
 /** Timeline for the post detail page, newest first. */

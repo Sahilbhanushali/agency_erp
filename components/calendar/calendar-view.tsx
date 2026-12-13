@@ -574,7 +574,7 @@ export function CalendarView({ posts = [], projects = [], currentUser }: { posts
             <Tabs value={dateMode} onValueChange={(v) => setDateMode(v as DateMode)}>
               <TabsList className="h-8">
                 {canSeePosting && (
-                  <TabsTrigger value="posting" className="h-6 px-3 text-xs">Posting date</TabsTrigger>
+                  <TabsTrigger value="posting" className="h-6 px-3 text-xs">Publish date</TabsTrigger>
                 )}
                 <TabsTrigger value="design" className="h-6 px-3 text-xs">Design due</TabsTrigger>
                 <TabsTrigger value="shoot" className="h-6 px-3 text-xs">Shoots</TabsTrigger>
@@ -751,7 +751,7 @@ export function CalendarView({ posts = [], projects = [], currentUser }: { posts
                 <p className="mt-1 text-xs text-muted-foreground">
                   {hasFilters
                     ? "No upcoming post matches the current filters."
-                    : "Give a post a posting date and it will appear here."}
+                    : "Give a post a planned publish date and it will appear here."}
                 </p>
               </div>
             ) : (
@@ -1129,7 +1129,7 @@ function EmptyCalendar({ hasFilters, onClear }: { hasFilters: boolean; onClear: 
       <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
         {hasFilters
           ? "Try a different status, platform or search term."
-          : "Create a post and give it a posting date to see it on the calendar."}
+          : "Create a post and give it a planned publish date to see it on the calendar."}
       </p>
       {hasFilters ? (
         <Button variant="outline" size="sm" className="mt-4" onClick={onClear}>

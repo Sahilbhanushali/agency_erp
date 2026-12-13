@@ -1,6 +1,6 @@
 "use client"
 
-import { FolderKanban, CalendarClock, User as UserIcon } from "lucide-react"
+import { FolderKanban, AlertTriangle, CalendarClock, User as UserIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import {
   TASK_PRIORITY_LABELS,
@@ -65,18 +65,45 @@ export function PriorityBadge({ priority }: { priority: TaskPriority }) {
   )
 }
 
+/** Whole days between today and the due day (negative = late). */
+export const daysUntilDue = (dueDate: string) => {
+  const due = new Date(new Date(dueDate).toDateString()).getTime()
+  const today = new Date(new Date().toDateString()).getTime()
+  return Math.round((due - today) / 86_400_000)
+}
+
+/**
+ * The due date with its urgency spelled out, so late work stands out at a glance and
+ * never by colour alone: "3d late" (red, with an icon), "Due today" / "Tomorrow" (amber),
+ * otherwise the plain date.
+ */
 export function DueDate({ task, short = true }: { task: Task; short?: boolean }) {
-  if (!task.dueDate) return <span className="text-muted-foreground">—</span>
+  if (!task.dueDate) return <span className="text-xs text-muted-foreground">No due date</span>
+  const open = task.status !== "DONE" && task.status !== "CANCELLED"
   const late = isOverdue(task)
+  const days = daysUntilDue(task.dueDate)
+  const date = short ? formatDueShort(task.dueDate) : formatDue(task.dueDate)
+  if (late) {
+    return (
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-destructive/25 bg-destructive/10 px-1.5 py-0.5 text-xs font-semibold text-destructive" title={`Was due ${formatDue(task.dueDate)}`}>
+        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+        {-days}d late
+        <span className="font-normal opacity-80">· {date}</span>
+      </span>
+    )
+  }
+  if (open && days <= 1) {
+    return (
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-400" title={`Due ${formatDue(task.dueDate)}`}>
+        <CalendarClock className="h-3 w-3" aria-hidden="true" />
+        {days === 0 ? "Due today" : "Due tomorrow"}
+      </span>
+    )
+  }
   return (
-    <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap text-xs ${
-        late ? "font-medium text-destructive" : "text-muted-foreground"
-      }`}
-    >
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
       <CalendarClock className="h-3 w-3" aria-hidden="true" />
-      {short ? formatDueShort(task.dueDate) : formatDue(task.dueDate)}
-      {late && <span className="sr-only">(overdue)</span>}
+      {date}
     </span>
   )
 }

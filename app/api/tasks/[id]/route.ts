@@ -1,3 +1,4 @@
+import { canLinkPost } from "@/lib/posts/events"
 import { type NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { can, requireCan, requireSession } from "@/lib/api-auth"
@@ -150,6 +151,14 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       )
     }
     const input = parsed.data
+
+    // A task may only be attached to a post its author can see.
+
+    if (input.postId && !(await canLinkPost(auth.session, auth.userId, input.postId))) {
+
+      return NextResponse.json({ error: "You can't link a task to that post" }, { status: 422 })
+
+    }
 
     const links = await validateTaskLinks(input, existing.postId)
     if ("error" in links) return NextResponse.json({ error: links.error }, { status: 422 })

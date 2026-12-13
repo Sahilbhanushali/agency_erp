@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import useSWRInfinite from "swr/infinite"
 import { formatDistanceToNow } from "date-fns"
-import { AlertCircle, LayoutTemplate, Loader2, MessageSquare, Palette, Plus, Search, Users } from "lucide-react"
+import { Frame, AlertCircle, LayoutTemplate, Loader2, MessageSquare, Palette, Plus, Search, Users } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -21,7 +21,9 @@ export interface CanvasSummary {
   id: string
   title: string
   description: string | null
-  kind: "CANVAS" | "MOODBOARD"
+  kind: "CANVAS" | "MOODBOARD" | "DESIGN"
+  width?: number | null
+  height?: number | null
   background: string
   updatedAt: string
   client: { id: string; name: string } | null
@@ -42,7 +44,7 @@ const fetcher = async (url: string): Promise<Page> => {
 }
 
 export function CanvasCard({ canvas }: { canvas: CanvasSummary }) {
-  const Icon = canvas.kind === "MOODBOARD" ? Palette : LayoutTemplate
+  const Icon = canvas.kind === "MOODBOARD" ? Palette : canvas.kind === "DESIGN" ? Frame : LayoutTemplate
   return (
     <Link
       href={`/dashboard/canvas/${canvas.id}`}
@@ -56,7 +58,7 @@ export function CanvasCard({ canvas }: { canvas: CanvasSummary }) {
           <div className="flex items-start justify-between gap-2">
             <h3 className="line-clamp-1 font-semibold text-foreground">{canvas.title}</h3>
             <Badge variant="outline" className="flex-shrink-0 text-[11px]">
-              {canvas.kind === "MOODBOARD" ? "Mood board" : "Canvas"}
+              {canvas.kind === "MOODBOARD" ? "Mood board" : canvas.kind === "DESIGN" ? `Design · ${canvas.width}×${canvas.height}` : "Canvas"}
             </Badge>
           </div>
           {canvas.description && <p className="line-clamp-2 text-xs text-muted-foreground">{canvas.description}</p>}
@@ -89,7 +91,7 @@ export function CanvasCard({ canvas }: { canvas: CanvasSummary }) {
 export function CanvasList() {
   const { can, isLoading: permissionsLoading } = usePermissions()
   const [q, setQ] = useState("")
-  const [kind, setKind] = useState<"ALL" | "CANVAS" | "MOODBOARD">("ALL")
+  const [kind, setKind] = useState<"ALL" | "CANVAS" | "MOODBOARD" | "DESIGN">("ALL")
   const [creating, setCreating] = useState(false)
 
   const params = new URLSearchParams()
@@ -153,6 +155,7 @@ export function CanvasList() {
           <SelectContent>
             <SelectItem value="ALL">All boards</SelectItem>
             <SelectItem value="MOODBOARD">Mood boards</SelectItem>
+            <SelectItem value="DESIGN">Designs</SelectItem>
             <SelectItem value="CANVAS">Canvases</SelectItem>
           </SelectContent>
         </Select>

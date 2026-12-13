@@ -1167,7 +1167,7 @@ export function PostDetail({ post: initialPost, isPublicView = false }: PostDeta
               {adjustedScheduledAt && (
                 <div className="flex items-center text-sm text-muted-foreground">
                   <Calendar className="mr-2 h-4 w-4" />
-                  Posting Date: {format(adjustedScheduledAt, "MMM dd, yyyy")}
+                  {post.status === "POSTED" ? "Published" : post.status === "SCHEDULED" ? "Scheduled for" : "Planned publish date"}: {format(adjustedScheduledAt, "MMM dd, yyyy")}
                 </div>
               )}
               <div className="relative border border-border rounded-lg p-3">
@@ -1363,7 +1363,7 @@ export function PostDetail({ post: initialPost, isPublicView = false }: PostDeta
                   <div className="flex items-center space-x-2 min-w-0">
                     <Calendar className="h-3.5 w-3.5 text-emerald-500 flex-shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-xs text-emerald-600 uppercase tracking-wider font-bold">Posting Date</p>
+                      <p className="text-xs text-emerald-700 uppercase tracking-wider font-bold">{post.status === "POSTED" ? "Published" : post.status === "SCHEDULED" ? "Scheduled for" : "Planned publish date"}</p>
                       <p className="font-semibold text-emerald-700">{format(new Date(post.scheduledAt), "MMM dd, yyyy")}</p>
                     </div>
                   </div>

@@ -4,8 +4,9 @@ import { useState } from "react"
 import useSWR from "swr"
 import { formatDistanceToNow } from "date-fns"
 import toast from "react-hot-toast"
-import { AlertCircle, Check, Loader2, RotateCcw, Trash2, UserMinus, X } from "lucide-react"
+import { AlertCircle, Check, Copy, Globe, Link2Off, Loader2, RotateCcw, Trash2, UserMinus, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -362,6 +363,132 @@ export function CanvasSharing({
       ) : (
         <p className="text-xs text-muted-foreground">Only the owner or a planner can change who this board is shared with.</p>
       )}
+
+      {access.canShare && <PublicLinks canvasId={canvasId} />}
     </div>
+  )
+}
+
+type ShareLink = {
+  id: string
+  tokenHint: string
+  expiresAt: string | null
+  revokedAt: string | null
+  createdAt: string
+  lastViewedAt: string | null
+  viewCount: number
+  createdBy: { id: number; name: string } | null
+}
+
+/** View-only links for people outside the team (clients, influencers). Shown to sharers only. */
+function PublicLinks({ canvasId }: { canvasId: string }) {
+  const key = `/api/canvases/${canvasId}/share-links`
+  const { data, error, isLoading, mutate } = useSWR<{ links: ShareLink[] }>(key, fetcher)
+  const [expires, setExpires] = useState("30")
+  const [busy, setBusy] = useState(false)
+  const [fresh, setFresh] = useState<string | null>(null)
+  const [revoking, setRevoking] = useState<ShareLink | null>(null)
+
+  const create = async () => {
+    setBusy(true)
+    try {
+      const body = (await send(key, "POST", { expiresInDays: expires === "never" ? null : Number(expires) })) as { url: string }
+      setFresh(body.url)
+      await navigator.clipboard?.writeText(body.url).then(() => toast.success("Link created and copied"), () => toast.success("Link created"))
+      void mutate()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create the link")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const revoke = async (link: ShareLink) => {
+    try {
+      await send(`${key}/${link.id}`, "DELETE")
+      toast.success("Link switched off")
+      setRevoking(null)
+      void mutate()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not revoke the link")
+    }
+  }
+
+  const now = Date.now()
+  const live = (data?.links ?? []).filter((l) => !l.revokedAt && (!l.expiresAt || new Date(l.expiresAt).getTime() > now))
+
+  return (
+    <section className="space-y-3 border-t border-border pt-3" aria-labelledby={`public-links-${canvasId}`}>
+      <div>
+        <h4 id={`public-links-${canvasId}`} className="flex items-center gap-1.5 text-sm font-semibold">
+          <Globe className="size-4" aria-hidden="true" /> Public link
+        </h4>
+        <p className="text-xs text-muted-foreground">Anyone with the link can view and download this board — no login. They can't edit, comment or see who worked on it. Hidden items stay hidden.</p>
+      </div>
+
+      <div className="flex items-end gap-2">
+        <div className="flex-1 space-y-1">
+          <Label htmlFor={`link-expiry-${canvasId}`} className="text-xs">Works for</Label>
+          <Select value={expires} onValueChange={setExpires}>
+            <SelectTrigger id={`link-expiry-${canvasId}`} className="h-10"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="1">1 day</SelectItem>
+              <SelectItem value="7">7 days</SelectItem>
+              <SelectItem value="30">30 days</SelectItem>
+              <SelectItem value="90">90 days</SelectItem>
+              <SelectItem value="never">Until I switch it off</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <Button type="button" onClick={create} disabled={busy} className="h-10">
+          {busy && <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden="true" />}
+          Create link
+        </Button>
+      </div>
+
+      {fresh && (
+        <div className="space-y-1.5 rounded-lg border border-primary/30 bg-primary/5 p-2.5">
+          <Label htmlFor={`fresh-link-${canvasId}`} className="text-xs">Copy it now — for security it is shown only once</Label>
+          <div className="flex gap-1.5">
+            <Input id={`fresh-link-${canvasId}`} readOnly value={fresh} onFocus={(e) => e.currentTarget.select()} className="h-9 font-mono text-xs" />
+            <Button type="button" size="icon" variant="outline" className="size-9 shrink-0" aria-label="Copy link" onClick={() => navigator.clipboard?.writeText(fresh).then(() => toast.success("Copied"))}>
+              <Copy className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {isLoading ? (
+        <Skeleton className="h-12 w-full" />
+      ) : error ? (
+        <p className="flex items-center gap-1.5 text-xs text-destructive" role="alert"><AlertCircle className="size-3.5" aria-hidden="true" /> Could not load links. <button type="button" className="underline" onClick={() => mutate()}>Retry</button></p>
+      ) : live.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No working public links.</p>
+      ) : (
+        <ul className="space-y-2">
+          {live.map((l) => (
+            <li key={l.id} className="flex items-center justify-between gap-2 rounded-md border border-border p-2 text-xs">
+              <span className="min-w-0">
+                <span className="block font-mono">…{l.tokenHint}</span>
+                <span className="block text-muted-foreground">
+                  {l.expiresAt ? `Expires ${formatDistanceToNow(new Date(l.expiresAt), { addSuffix: true })}` : "No expiry"} · {l.viewCount} view{l.viewCount === 1 ? "" : "s"}
+                  {l.createdBy ? ` · by ${l.createdBy.name}` : ""}
+                </span>
+              </span>
+              {revoking?.id === l.id ? (
+                <span className="flex shrink-0 gap-1">
+                  <Button type="button" size="sm" variant="destructive" className="h-8" onClick={() => revoke(l)}>Switch off</Button>
+                  <Button type="button" size="sm" variant="ghost" className="h-8" onClick={() => setRevoking(null)}>Keep</Button>
+                </span>
+              ) : (
+                <Button type="button" size="icon" variant="ghost" className="size-9 shrink-0 text-destructive hover:text-destructive" aria-label={`Switch off link ending ${l.tokenHint}`} onClick={() => setRevoking(l)}>
+                  <Link2Off className="size-4" aria-hidden="true" />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }

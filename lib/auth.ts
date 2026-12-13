@@ -19,6 +19,8 @@ export const authOptions: NextAuthOptions = {
         const user = await prisma.user.findUnique({
           where: { email: credentials.email },
           include: { role: { select: { id: true, name: true } } },
+          // Hashes are omitted globally (lib/prisma.ts); sign-in is the one place that needs it.
+          omit: { password: false },
         })
 
         if (!user || !user.password) {

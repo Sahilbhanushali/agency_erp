@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { PUBLIC_USER_SELECT } from "@/lib/users/public"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
@@ -25,7 +26,7 @@ export async function PATCH(
     // Find the comment
     const existingComment = await prisma.comment.findUnique({
       where: { id: commentId },
-      include: { user: true },
+      include: { user: { select: PUBLIC_USER_SELECT } },
     })
 
     if (!existingComment) {

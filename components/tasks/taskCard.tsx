@@ -508,7 +508,7 @@ export default function TaskCard({
             )}
             {/* {task.scheduledAt && (
               <div className={`text-xs ${isRejected ? "text-red-500" : "text-muted-foreground"}`}>
-                <span className="font-medium">Post Date: </span>
+                <span className="font-medium">Publish date: </span>
                 {formatDate(task.scheduledAt)}
               </div>
             )} */}

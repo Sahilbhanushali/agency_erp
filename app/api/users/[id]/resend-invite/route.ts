@@ -51,6 +51,7 @@ export async function POST(
       name: user.name,
       role: user.role?.name || "Team Member",
       token: setupToken,
+      actorId: Number(session.user.id),
     });
 
     // Audit log

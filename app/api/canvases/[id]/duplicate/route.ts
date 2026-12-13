@@ -26,7 +26,7 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     const source = await prisma.canvas.findUnique({
       where: { id },
       select: {
-        title: true, description: true, kind: true, background: true, clientId: true, projectId: true, postId: true,
+        title: true, description: true, kind: true, background: true, width: true, height: true, clientId: true, projectId: true, postId: true,
         elements: { select: { type: true, x: true, y: true, width: true, height: true, z: true, data: true } },
       },
     })
@@ -56,6 +56,8 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
         description: source.description,
         kind: source.kind,
         background: source.background,
+        width: source.width,
+        height: source.height,
         clientId: source.clientId,
         projectId: source.projectId,
         postId: source.postId,

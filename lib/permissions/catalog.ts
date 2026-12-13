@@ -20,7 +20,7 @@ export const ACTIONS = ["read", "create", "update", "delete"] as const
 export type CrudAction = (typeof ACTIONS)[number]
 
 /** Actions beyond CRUD that this app already distinguishes and must keep distinguishing. */
-export const EXTRA_ACTIONS = ["approve", "publish", "share", "convert", "reveal", "export", "status", "read_own", "configure"] as const
+export const EXTRA_ACTIONS = ["approve", "publish", "share", "convert", "reveal", "export", "status", "read_own", "configure", "read_team", "read_all"] as const
 export type ExtraAction = (typeof EXTRA_ACTIONS)[number]
 
 export type Action = CrudAction | ExtraAction
@@ -68,7 +68,14 @@ export const MODULES: PermissionModule[] = [
   // The dashboard landing page had no gate at all before, so every existing role keeps
   // it. New roles get it by default too — it is the page you land on after signing in.
   { key: "dashboard", label: "Dashboard", href: "/dashboard", group: "Delivery",
-    actions: [{ action: "read", label: "Read", legacy: [], baseline: true }] },
+    actions: [
+      // Everyone sees their own work. Team view: the projects they manage or are assigned
+      // to (there is no team model). Company view: every project. Without either, people
+      // who plan content for all clients (posts:create) keep the company view they had.
+      { action: "read", label: "Own dashboard", legacy: [], baseline: true },
+      { action: "read_team", label: "Team view", legacy: [] },
+      { action: "read_all", label: "Company view", legacy: [] },
+    ] },
   { key: "tasks", label: "My Tasks", href: "/dashboard/tasks", group: "Delivery",
     actions: crud("View-tasks", "Manage-tasks") },
   /**

@@ -1,5 +1,6 @@
 "use client"
 
+import { PendingWorkReminder } from "@/components/layout/pending-work-reminder"
 import type React from "react"
 import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
@@ -20,6 +21,8 @@ import {
   Loader2,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Moon,
   Receipt,
   Search,
@@ -140,6 +143,42 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
   const [resolvedRole, setResolvedRole] = useState<string | null>(null)
   const [permissionsFailed, setPermissionsFailed] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  /**
+   * Desktop only: the sidebar can shrink to an icon rail to give pages more room.
+   * Remembered per browser; Ctrl/⌘+B toggles it. (On phones it is the slide-out drawer.)
+   */
+  const [collapsed, setCollapsed] = useState(false)
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem("sidebar-collapsed") === "1")
+    } catch {
+      /* storage blocked: start expanded */
+    }
+  }, [])
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem("sidebar-collapsed", c ? "0" : "1")
+      } catch {
+        /* ignore */
+      }
+      return !c
+    })
+  }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b" && !e.shiftKey && !e.altKey) {
+        const t = e.target as HTMLElement | null
+        if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return
+        e.preventDefault()
+        toggleCollapsed()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [toggleCollapsed])
+  // Content and the top bar start where the sidebar ends.
+  const sideOffset = collapsed ? "lg:pl-[68px]" : "lg:pl-[240px]"
   const [cmdOpen, setCmdOpen] = useState(false)
 
   // Dynamic breadcrumbs based on pathname with entity resolution
@@ -265,7 +304,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
     <ChatProvider enabled={accessibleModules.includes("chat")} userId={Number(session.user.id)}>
     <div className="min-h-screen bg-background text-foreground antialiased">
       {/* Slim Top Bar */}
-      <header className="fixed inset-x-0 top-0 z-40 h-14 border-b border-border/70 bg-card/80 backdrop-blur-md supports-[backdrop-filter]:bg-card/70">
+      <header className={`fixed inset-x-0 top-0 z-40 h-14 border-b border-border/70 bg-card/80 backdrop-blur-md transition-[padding] duration-200 supports-[backdrop-filter]:bg-card/70 ${sideOffset}`}>
         <div className="flex h-full items-center justify-between gap-2 px-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <Button
@@ -277,6 +316,17 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               className="lg:hidden text-muted-foreground hover:text-foreground"
             >
               <Menu className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-pressed={collapsed}
+              title={`${collapsed ? "Expand" : "Collapse"} sidebar (Ctrl+B)`}
+              onClick={toggleCollapsed}
+              className="hidden lg:inline-flex text-muted-foreground hover:text-foreground"
+            >
+              {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
             </Button>
             
             {/* Breadcrumb Navigation */}
@@ -348,7 +398,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
 
       {/* Sidebar */}
       <aside
-        className={`fixed bottom-0 left-0 top-0 z-50 flex w-[240px] flex-col border-r border-border/70 bg-sidebar transition-transform duration-200 ease-out lg:top-0 lg:translate-x-0 ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
+        data-collapsed={collapsed ? "true" : undefined}
+        className={`group/side fixed bottom-0 left-0 top-0 z-50 flex w-[240px] flex-col border-r border-border/70 bg-sidebar transition-[transform,width] duration-200 ease-out lg:top-0 lg:translate-x-0 ${collapsed ? "lg:w-[68px]" : ""} ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
         {/* Workspace Brand Header */}
         <div className="flex h-14 items-center justify-between border-b border-border/70 px-4">
@@ -360,7 +411,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             {/* Square brand mark, correct in both themes. The lockup's own wording is
                 too small to read at this size, so the label stays beside it. */}
             <BrandLogo size={32} priority className="size-8 shrink-0" />
-            <div className="flex flex-col">
+            <div className="flex flex-col lg:group-data-[collapsed=true]/side:hidden">
               <span className="text-xs font-bold leading-none tracking-tight text-foreground">
                 itsmeDezino
               </span>
@@ -388,9 +439,10 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
             if (!items.length) return null
             return (
               <section key={group.label} className="space-y-1">
-                <h2 className="px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground/70">
+                <h2 className="px-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground/70 lg:group-data-[collapsed=true]/side:sr-only">
                   {group.label}
                 </h2>
+                <div className="mx-2 hidden border-t border-border/70 lg:group-data-[collapsed=true]/side:block" aria-hidden="true" />
                 <ul className="space-y-0.5">
                   {items.map((item) => {
                     const isActive = item.href === "/dashboard/projects"
@@ -402,14 +454,14 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                           href={item.href}
                           aria-current={isActive ? "page" : undefined}
                           title={item.name}
-                          className={`group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+                          className={`group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring lg:group-data-[collapsed=true]/side:h-10 lg:group-data-[collapsed=true]/side:justify-center lg:group-data-[collapsed=true]/side:px-0 ${
                             isActive
                               ? "bg-accent text-accent-foreground font-semibold shadow-2xs"
                               : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                           }`}
                         >
                           <item.icon className={`size-4 shrink-0 transition-colors ${isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"}`} />
-                          <span className="truncate">{item.name}</span>
+                          <span className="truncate lg:group-data-[collapsed=true]/side:sr-only">{item.name}</span>
                           {item.module === "chat" && <ChatNavBadge />}
                         </Link>
                       </li>
@@ -466,7 +518,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                   )}
                   <AvatarFallback className="bg-muted text-xs font-bold text-foreground">{userInitial}</AvatarFallback>
                 </Avatar>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 lg:group-data-[collapsed=true]/side:hidden">
                   <p className="truncate text-xs font-medium text-foreground leading-tight">{session.user.name}</p>
                   <p className="truncate text-xs text-muted-foreground leading-tight">{session.user.email}</p>
                 </div>
@@ -529,11 +581,12 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
       </CommandDialog>
 
       {/* Main Content Viewport */}
-      <main className="min-h-screen pt-14 lg:pl-[240px]">
+      <main className={`min-h-screen pt-14 transition-[padding] duration-200 ${sideOffset}`}>
         <div className="mx-auto min-h-[calc(100vh-3.5rem)] w-full max-w-[1600px] px-4 py-6 sm:px-6 lg:px-8">
           {children}
         </div>
       </main>
+      <PendingWorkReminder userId={Number(session.user.id)} />
     </div>
     </ChatProvider>
   )

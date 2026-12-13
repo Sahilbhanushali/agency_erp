@@ -1,5 +1,6 @@
 "use client"
 
+import { useSession } from "next-auth/react"
 import { jsonFetcher } from "@/lib/fetcher";
 import { useState } from "react"
 import useSWR from "swr"
@@ -12,6 +13,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -28,7 +31,7 @@ import TaskForm from "@/components/tasks/task-form"
 import TaskDetail from "@/components/tasks/task-detail"
 import { Assignees, DueDate, PriorityBadge } from "@/components/tasks/task-chrome"
 import { usePermissions } from "@/hooks/use-permissions"
-import { TASK_STATUS_LABELS, type Task, type TaskLink } from "@/types/task"
+import { TASK_STATUS_LABELS, type Task, type TaskLink, type TaskStatus } from "@/types/task"
 
 // Throws on non-2xx, so a failed load is an error state, not an empty list.
 const fetcher = (url: string) => jsonFetcher(url);
@@ -52,8 +55,17 @@ export default function TaskPanel({
   canManage?: boolean
   title?: string
 }) {
-  const { has } = usePermissions()
-  const manage = canManage ?? has("Manage-tasks")
+  const { can } = usePermissions()
+  const { data: session } = useSession()
+  const me = Number(session?.user?.id)
+  // The same rules the API applies (lib/tasks.ts taskAccess): tasks:update edits any task,
+  // the creator edits their own, an assignee may change its status. Create and delete are
+  // their own permissions. `canManage` still forces full access when a page passes it.
+  const canCreate = canManage ?? can("tasks", "create")
+  const canDelete = canManage ?? can("tasks", "delete")
+  const canUpdateAll = canManage ?? can("tasks", "update")
+  const canEditTask = (task: Task) => canUpdateAll || task.createdBy?.id === me
+  const canMoveTask = (task: Task) => canEditTask(task) || task.assignees.some((a) => a.id === me)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Task | null>(null)
   const [viewing, setViewing] = useState<Task | null>(null)
@@ -71,20 +83,21 @@ export default function TaskPanel({
   const tasks = data?.tasks ?? []
   const open = tasks.filter((task) => task.status !== "DONE" && task.status !== "CANCELLED")
 
-  /** One tap to finish or reopen. Anyone assigned may do this without Manage-tasks. */
-  const toggleDone = async (task: Task) => {
+  /** Change status (finish, reopen, start, block…). Assignees may do this too. */
+  const setStatus = async (task: Task, status: TaskStatus) => {
     setToggling(task.id)
     try {
       const response = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: task.status === "DONE" ? "TODO" : "DONE" }),
+        body: JSON.stringify({ status }),
       })
       const body = await response.json()
       if (!response.ok) {
         toast.error(body.error ?? "Could not update the task")
         return
       }
+      toast.success(`“${task.title}” is now ${TASK_STATUS_LABELS[status].toLowerCase()}`)
       mutate()
     } catch {
       toast.error("Network error — please try again")
@@ -120,7 +133,9 @@ export default function TaskPanel({
     setFormOpen(true)
   }
 
-  /** Same three actions the board offers, so the panel is not a lesser surface. */
+  const toggleDone = (task: Task) => setStatus(task, task.status === "DONE" ? "TODO" : "DONE")
+
+  /** Same actions the board offers, so the panel is not a lesser surface. */
   const TaskActions = ({ task }: { task: Task }) => (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -138,11 +153,29 @@ export default function TaskPanel({
           <Eye className="mr-2 h-4 w-4" />
           View details
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openEdit(task)}>
-          <Edit className="mr-2 h-4 w-4" />
-          Edit
-        </DropdownMenuItem>
-        {manage && (
+        {canEditTask(task) && (
+          <DropdownMenuItem onSelect={() => openEdit(task)}>
+            <Edit className="mr-2 h-4 w-4" />
+            Edit
+          </DropdownMenuItem>
+        )}
+        {canMoveTask(task) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Set status</DropdownMenuLabel>
+            {(Object.keys(TASK_STATUS_LABELS) as TaskStatus[])
+              .filter((s) => s !== task.status)
+              .map((s) => (
+                <DropdownMenuItem key={s} onSelect={() => setStatus(task, s)}>
+                  {TASK_STATUS_LABELS[s]}
+                </DropdownMenuItem>
+              ))}
+          </>
+        )}
+        {canDelete && (
+          <DropdownMenuSeparator />
+        )}
+        {canDelete && (
           <DropdownMenuItem
             onSelect={() => setDeleting(task)}
             className="text-destructive focus:text-destructive"
@@ -166,7 +199,7 @@ export default function TaskPanel({
             </span>
           )}
         </CardTitle>
-        {manage && (
+        {canCreate && (
           <Button
             size="sm"
             variant="outline"
@@ -199,7 +232,7 @@ export default function TaskPanel({
             <ListTodo className="mx-auto h-8 w-8 text-muted-foreground/50" />
             <p className="mt-3 text-sm text-muted-foreground">
               No tasks yet.
-              {manage && " Add one to track the work that is not a post of its own."}
+              {canCreate && " Add one to track the work that is not a post of its own."}
             </p>
           </div>
         ) : (
@@ -213,7 +246,8 @@ export default function TaskPanel({
                     size="icon"
                     className="h-7 w-7 shrink-0"
                     aria-label={done ? `Reopen ${task.title}` : `Mark ${task.title} done`}
-                    disabled={toggling === task.id}
+                    disabled={toggling === task.id || !canMoveTask(task)}
+                    title={canMoveTask(task) ? undefined : "Only its assignees, its creator or a task manager can change this"}
                     onClick={() => toggleDone(task)}
                   >
                     {done ? (
@@ -261,7 +295,7 @@ export default function TaskPanel({
         onOpenChange={(open) => !open && setViewing(null)}
         onEdit={openEdit}
         onDelete={setDeleting}
-        canManage={manage}
+        canManage={viewing ? canEditTask(viewing) || canDelete : false}
       />
 
       <TaskForm
@@ -270,7 +304,7 @@ export default function TaskPanel({
         task={editing}
         link={link}
         onSaved={() => mutate()}
-        canManage={manage}
+        canManage={editing ? canEditTask(editing) : canCreate}
       />
 
       <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>

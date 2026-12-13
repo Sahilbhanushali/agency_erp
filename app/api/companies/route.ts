@@ -1,3 +1,4 @@
+import { paginated, parsePagination } from "@/lib/pagination"
 import { type NextRequest, NextResponse } from "next/server"
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
@@ -25,12 +26,22 @@ export async function GET(request: NextRequest) {
         }
       : {}
 
-    const companies = await prisma.company.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { quotations: true, invoices: true } } },
-    })
+    // City is searched too, as the page always did in the browser.
+    if (search) (where.OR as Prisma.CompanyWhereInput[]).push({ city: { contains: search } })
+    const include = { _count: { select: { quotations: true, invoices: true } } }
+    const paging = parsePagination(request.nextUrl.searchParams)
+    if (paging) {
+      const [companies, total, all, active] = await Promise.all([
+        prisma.company.findMany({ where, orderBy: { createdAt: "desc" }, include, skip: paging.skip, take: paging.take }),
+        prisma.company.count({ where }),
+        prisma.company.count(),
+        prisma.company.count({ where: { isActive: true } }),
+      ])
+      return NextResponse.json({ companies, ...paginated(companies, total, paging), totals: { all, active } })
+    }
 
+    // Unpaged for pickers (quotation and invoice editors).
+    const companies = await prisma.company.findMany({ where, orderBy: { createdAt: "desc" }, include })
     return NextResponse.json({ companies })
   } catch (error) {
     console.error("[companies] list failed:", error)

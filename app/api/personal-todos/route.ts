@@ -1,3 +1,4 @@
+import { canLinkPost } from "@/lib/posts/events"
 import { NextResponse, type NextRequest } from "next/server"
 import { requireCan } from "@/lib/api-auth"
 import { prisma } from "@/lib/prisma"
@@ -21,6 +22,8 @@ const SELECT = {
   completedAt: true,
   createdAt: true,
   updatedAt: true,
+  postId: true,
+  post: { select: { id: true, title: true, project: { select: { id: true, name: true } } } },
 } as const
 
 function startOfDay(d: Date) {
@@ -83,6 +86,10 @@ export async function POST(request: NextRequest) {
       { error: "Invalid input", details: parsed.error.flatten().fieldErrors },
       { status: 422 },
     )
+  }
+
+  if (parsed.data.postId && !(await canLinkPost(auth.session, auth.userId, parsed.data.postId))) {
+    return NextResponse.json({ error: "You can't link a to-do to that post" }, { status: 422 })
   }
 
   try {

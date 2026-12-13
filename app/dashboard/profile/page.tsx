@@ -1,5 +1,6 @@
 "use client"
 
+import { MyMailbox } from "@/components/profile/my-mailbox"
 import type React from "react"
 
 import { useState, useEffect, useRef } from "react"
@@ -14,7 +15,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { PageHeader } from "@/components/ui/page-header"
-import { Camera, Loader2, Upload, Trash2, ShieldCheck, User, Link as LinkIcon, Image as ImageIcon, Sun, Moon, Laptop, Check } from "lucide-react"
+import { Camera, Loader2, Upload, Trash2, ShieldCheck, User, Link as LinkIcon, Image as ImageIcon, Sun, Moon, Laptop, Check, Mail } from "lucide-react"
 import { resizeImageFile } from "@/lib/resize-image"
 import { useTheme } from "next-themes"
 
@@ -369,7 +370,7 @@ export default function DashboardProfilePage() {
         </div>
 
         <Tabs defaultValue="profile" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-3 max-w-sm">
+          <TabsList className="grid w-full grid-cols-4 max-w-lg">
             <TabsTrigger value="profile" className="gap-2">
               <User className="size-3.5" />
               Profile
@@ -382,6 +383,10 @@ export default function DashboardProfilePage() {
               <Sun className="size-3.5 dark:hidden" />
               <Moon className="size-3.5 hidden dark:inline" />
               Appearance
+            </TabsTrigger>
+            <TabsTrigger value="mailbox" className="gap-2">
+              <Mail className="size-3.5" />
+              Mailbox
             </TabsTrigger>
           </TabsList>
 
@@ -852,6 +857,9 @@ export default function DashboardProfilePage() {
                 </div>
               </CardContent>
             </Card>
+          </TabsContent>
+          <TabsContent value="mailbox" className="space-y-4">
+            <MyMailbox />
           </TabsContent>
         </Tabs>
       </div>

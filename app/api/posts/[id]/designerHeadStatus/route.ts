@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { appUrl, sendTemplateInBackground } from "@/lib/mail/send";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PostStatus, WorkflowStage, ContentStatus } from "@prisma/client";
 import { z } from "zod";
-import nodemailer from "nodemailer";
-import fs from "fs/promises";
-import path from "path";
 import { requireSession } from "@/lib/api-auth";
 import { transitionPost, workflowErrorResponse } from "@/lib/posts/workflow";
 import type { WorkflowAction } from "@/lib/posts/workflow-rules";
@@ -19,47 +17,7 @@ const STATUS_TO_ACTION: Partial<Record<PostStatus, WorkflowAction>> = {
   NEEDS_MINOR_CHANGE: "REQUEST_CHANGES",
 };
 import { APP_BASE_URL } from "@/lib/utils"
-import { formatFrom, htmlToText } from "@/lib/smtp"
 import { clientIp } from "@/lib/rate-limit"
-import { decryptSmtpPassword } from "@/lib/smtp";
-
-const emailTemplatePath = path.join(
-  process.cwd(),
-  "public/templates",
-  "rejection-email-template.html"
-);
-let emailTemplate: string | null = null;
-
-const fallbackEmailTemplate = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Post Rejected</title>
-</head>
-<body style="font-family: Arial, sans-serif; color: #333;">
-  <h1 style="color: #111827;">Post Rejected</h1>
-  <p>Dear {{ designerName }},</p>
-  <p>The post <strong>{{ postTitle }}</strong> for the project <strong>{{ projectName }}</strong> has been rejected. Please review the feedback below and resubmit the post.</p>
-  <p><strong>Feedback:</strong> {{ feedback }}</p>
-  <p><strong>Rejected At:</strong> {{ rejectedAt }}</p>
-  <p><a href="{{ dashboardUrl }}" style="color: #111827;">View Post in Dashboard</a></p>
-  <p>&copy; {{ currentYear }} itsmeDezino. All rights reserved.</p>
-</body>
-</html>
-`;
-
-async function loadEmailTemplate() {
-  try {
-    emailTemplate = await fs.readFile(emailTemplatePath, "utf-8");
-    console.log("[Design Status API] Email template loaded successfully");
-  } catch (error) {
-    console.error("[Design Status API] Error loading email template:", error);
-    emailTemplate = fallbackEmailTemplate;
-    console.log("[Design Status API] Using fallback email template");
-  }
-}
 
 const designerHeadApprovalSchema = z.object({
   designerHeadApproval: z.nativeEnum(PostStatus),
@@ -563,136 +521,22 @@ console.log("Users to notify (Social Media Manager only):", usersToNotify);
       };
     });
 
-if ((designerHeadApproval === PostStatus.REJECTED || designerHeadApproval === PostStatus.NEEDS_MINOR_CHANGE) && post.assignedTo) {
-  try {
-    if (!emailTemplate) {
-      await loadEmailTemplate();
-    }
-
-    const smtpDetails = await prisma.smtpDetails.findUnique({
-      where: { userId: userId },
-      select: {
-        host: true,
-        port: true,
-        username: true,
-        password: true,
-        encryption: true,
-        isVerified: true,
-      },
-    });
-
-    // lib/smtp.ts reads every stored format (vault, older crypto-js AES, legacy) in one place.
-    let decryptedPassword: string;
-    try {
-      decryptedPassword = decryptSmtpPassword(smtpDetails?.password ?? '');
-      if (!decryptedPassword) throw new Error('No SMTP password is stored');
-    } catch (decryptError) {
-      console.error('Failed to decrypt SMTP password:', decryptError instanceof Error ? decryptError.message : decryptError);
-      return NextResponse.json({ error: 'Failed to decrypt SMTP password' }, { status: 500 });
-    }
-
-    if (!smtpDetails || !smtpDetails.isVerified) {
-      console.error(`[Team Lead Approval API] SMTP not configured or verified for user ID: ${userId}`);
-      return;
-    }
-
-    const transporter = nodemailer.createTransport({
-      host: smtpDetails.host,
-      port: smtpDetails.port,
-      secure: smtpDetails.port === 465,
-      auth: {
-        user: smtpDetails.username,
-        pass: decryptedPassword,
-      },
-      tls: {
-        minVersion: "TLSv1.2",
-        rejectUnauthorized: true,
-      },
-    });
-
-    await transporter.verify();
-
-    // Get the first asset URL if available
-    let assetUrl: string | null = null;
-    const postWithAssets = await prisma.post.findFirst({
-      where: { id: post.id },
-      select: {
-        assets: {
-          where: { isReference: false, isEdited: false },
-          orderBy: { order: "asc" },
-          select: { url: true },
-          take: 1,
+    // Design head sent it back: email the people notified above.
+    if ((designerHeadApproval === PostStatus.REJECTED || designerHeadApproval === PostStatus.NEEDS_MINOR_CHANGE) && post.assignedTo) {
+      sendTemplateInBackground({
+        key: designerHeadApproval === PostStatus.REJECTED ? "post.rejected" : "post.changes_requested",
+        to: usersToNotify.map((u) => ({ email: u.email, name: u.name })),
+        actorId: userId,
+        entity: { type: "Post", id: post.id },
+        vars: {
+          postTitle: post.title,
+          projectName: post.project?.name ?? "",
+          postUrl: appUrl(`/dashboard/projects/posts/${post.id}`),
+          actorName: session.user.name ?? "The design head",
+          reason: feedback || "No reason was given.",
         },
-      },
-    });
-
-    if (postWithAssets?.assets?.length) {
-      assetUrl = `${APP_BASE_URL}${postWithAssets.assets[0].url}`;
+      });
     }
-
-    // Loop through all usersToNotify
-    for (const user of usersToNotify) {
-      if (!user.email) continue;
-
-      let emailHtml = emailTemplate!;
-      const recipientName = user.name || "Team Member";
-
-      // Replace placeholders
-      emailHtml = emailHtml.replace("{{ designerName }}", user.name || "Designer");
-      emailHtml = emailHtml.replace("{{ postTitle }}", post.title);
-      emailHtml = emailHtml.replace("{{ projectName }}", post.project.name);
-      emailHtml = emailHtml.replace("{{ feedback }}", feedback || "No feedback provided");
-      emailHtml = emailHtml.replace(
-        "{{ rejectedAt }}",
-        currentTime.toLocaleString("en-US", {
-          weekday: "long",
-          year: "numeric",
-          month: "long",
-          day: "numeric",
-          hour: "numeric",
-          minute: "numeric",
-          hour12: true,
-        })
-      );
-      emailHtml = emailHtml.replace(
-        "{{ dashboardUrl }}",
-        `${APP_BASE_URL}/dashboard/tasks?projectId=${post.projectId}`
-      );
-      emailHtml = emailHtml.replace("{{ currentYear }}", currentTime.getFullYear().toString());
-
-      if (assetUrl) {
-        emailHtml = emailHtml.replace("{{ #assetUrl }}", "");
-        emailHtml = emailHtml.replace("{{ /assetUrl }}", "");
-        emailHtml = emailHtml.replace("{{ assetUrl }}", assetUrl);
-      } else {
-        emailHtml = emailHtml.replace(/{{ #assetUrl }}[\s\S]*?{{ \/assetUrl }}/g, "");
-      }
-
-      if (designerHeadApproval === PostStatus.NEEDS_MINOR_CHANGE) {
-        emailHtml = emailHtml.replace("Post Rejected", "Needs Minor Change");
-        emailHtml = emailHtml.replace("has been rejected", "needs minor change");
-      }
-
-      try {
-        await transporter.sendMail({
-          from: formatFrom(smtpDetails.username),
-          to: user.email,
-          subject: designerHeadApproval === PostStatus.NEEDS_MINOR_CHANGE
-            ? `Team Lead Approval - Needs Minor Change: ${post.title}`
-            : `Team Lead Approval Rejected: ${post.title}`,
-          html: emailHtml,
-          // HTML-only mail is a heavy spam signal; this is the text/plain alternative.
-          text: htmlToText(emailHtml),
-        });
-        console.log(`[Team Lead Approval API] Rejection/Minor change email sent successfully to ${user.email}`);
-      } catch (sendError: any) {
-        console.error(`[Team Lead Approval API] Error sending email to ${user.email}:`, sendError);
-      }
-    }
-  } catch (emailError: any) {
-    console.error("[Team Lead Approval API] Error sending rejection emails:", emailError);
-  }
-}
 
 
     console.log(

@@ -1,5 +1,6 @@
 "use client"
 
+import { PostPicker } from "@/components/posts/post-picker"
 import { jsonFetcher } from "@/lib/fetcher";
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
@@ -86,6 +87,9 @@ export default function TaskForm({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [assigneeQuery, setAssigneeQuery] = useState("")
   const [projectId, setProjectId] = useState("")
+  /** The post this task is for. Fixed when the form is opened from a post. */
+  const [postId, setPostId] = useState<string | null>(null)
+  const pickPost = canManage && !link?.postId
 
   /**
    * Whether the person chooses the project. Not when the form was opened from a project
@@ -93,7 +97,8 @@ export default function TaskForm({
    * to that post's project. Everywhere else (the Tasks page, an unlinked task) there was
    * no way to link a task to a project at all, so it never showed on the project page.
    */
-  const pickProject = canManage && !link?.postId && !link?.projectId && !task?.postId
+  // A chosen post decides the project, so the project picker steps aside.
+  const pickProject = canManage && !link?.postId && !link?.projectId && !postId
   const { data: projectData } = useSWR<{ projects?: { id: string; name: string; client: string | null }[] }>(
     open && pickProject ? "/api/projects?view=options" : null,
     fetcher,
@@ -124,6 +129,7 @@ export default function TaskForm({
     setAssigneeIds(task?.assignees.map((user) => user.id) ?? [])
     setAssigneeQuery("")
     setProjectId(task?.projectId ?? "")
+    setPostId(task?.postId ?? null)
   }, [open, task])
 
   // Search by name or email. Someone already picked stays visible even when they do
@@ -161,6 +167,7 @@ export default function TaskForm({
           assigneeIds,
           ...(isEdit ? {} : { ...link }),
           ...(pickProject ? { projectId: projectId || null } : {}),
+          ...(pickPost && (postId || task?.postId) ? { postId } : {}),
         }
       : { status }
 
@@ -276,6 +283,17 @@ export default function TaskForm({
                 className="mt-1"
               />
             </div>
+
+            {pickPost && (
+              <div>
+                <Label htmlFor="task-post">Related post <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                <div className="mt-1">
+                  <PostPicker id="task-post" value={postId} onChange={(id) => setPostId(id)} projectId={link?.projectId ?? null} />
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">The task shows on that post&apos;s page and in its project.</p>
+                {errors.postId && <p className="mt-1 text-xs text-destructive">{errors.postId[0]}</p>}
+              </div>
+            )}
 
             {pickProject && (
               <div>

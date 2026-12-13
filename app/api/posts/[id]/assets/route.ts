@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { appUrl, sendTemplateInBackground } from "@/lib/mail/send";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -6,58 +7,15 @@ import { PostStatus, WorkflowStage, ContentStatus } from "@prisma/client";
 import { promises as fs } from "fs";
 import path from "path";
 import { z } from "zod";
-import nodemailer from "nodemailer";
 import { can, requireCan, requireSession } from "@/lib/api-auth";
 import { transitionPost, workflowErrorResponse } from "@/lib/posts/workflow";
 import { decide, editInvalidatesApproval, isEditable, type WorkflowAction, type WorkflowStatus } from "@/lib/posts/workflow-rules";
 import { isPresentationFile } from "@/lib/posts/content-types";
 import { deleteLocalFile } from "@/lib/storage";
 import { APP_BASE_URL } from "@/lib/utils"
-import { formatFrom, htmlToText } from "@/lib/smtp"
 import { clientIp } from "@/lib/rate-limit"
-import { decryptSmtpPassword } from "@/lib/smtp";
 
 // Load email templates
-const rejectionEmailTemplatePath = path.join(process.cwd(), "public/templates", "rejection-email-template.html");
-const submissionEmailTemplatePath = path.join(process.cwd(), "public/templates", "submission-email-template.html");
-let rejectionEmailTemplate: string | null = null;
-let submissionEmailTemplate: string | null = null;
-
-const fallbackRejectionEmailTemplate = `
-Post Rejected
-Dear {{ designerName }},
-The post {{ postTitle }} for the project {{ projectName }} has been rejected. Please review the feedback below and resubmit the post.
-Feedback: {{ feedback }}
-Rejected At: {{ rejectedAt }}
-View Post in Dashboard
-© {{ currentYear }} itsmeDezino. All rights reserved.
-`;
-
-const fallbackSubmissionEmailTemplate = `
-Post {{ status }} 
-Dear {{ recipientName }},
-The post {{ postTitle }} for the project {{ projectName }} has been {{ statusVerb }} by {{ submittedByName }}.
-{{ #feedback }}
-Feedback: {{ feedback }}
-{{ /feedback }}
-Submitted At: {{ submittedAt }}
-View Post in Dashboard
-© {{ currentYear }} itsmeDezino. All rights reserved.
-`;
-
-async function loadEmailTemplates() {
-  try {
-    rejectionEmailTemplate = await fs.readFile(rejectionEmailTemplatePath, "utf-8");
-    submissionEmailTemplate = await fs.readFile(submissionEmailTemplatePath, "utf-8");
-    console.log("[Design Status API] Email templates loaded successfully");
-  } catch (error) {
-    console.error("[Design Status API] Error loading email templates:", error);
-    rejectionEmailTemplate = fallbackRejectionEmailTemplate;
-    submissionEmailTemplate = fallbackSubmissionEmailTemplate;
-    console.log("[Design Status API] Using fallback email templates");
-  }
-}
-
 // Helper function to determine workflow stage
 function determineWorkflowStage(designStatus: PostStatus, contentStatus: ContentStatus): WorkflowStage {
   if (designStatus === PostStatus.SUBMITTED) {
@@ -452,126 +410,21 @@ console.log("Users to notify (Social Media Manager only):", usersToNotify);
     });
 console.log("newStatus:", newStatus)
     // Send email notification for SUBMITTED or RESUBMITTED status
-if (newStatus && (newStatus === PostStatus.SUBMITTED || newStatus === PostStatus.RESUBMITTED) && result.updatedPost) {
-  // Run email sending asynchronously so it doesn't block the API response
-  (async () => {
-    try {
-      if (!submissionEmailTemplate) {
-        await loadEmailTemplates();
-      }
-
-      const smtpDetails = await prisma.smtpDetails.findUnique({
-        where: { userId: userId },
-        select: { host: true, port: true, username: true, password: true, encryption: true, isVerified: true },
+    // Design submitted: email the reviewers chosen above (Settings → Email → "Post waiting for approval").
+    if (newStatus && (newStatus === PostStatus.SUBMITTED || newStatus === PostStatus.RESUBMITTED) && result.updatedPost) {
+      sendTemplateInBackground({
+        key: "post.submitted",
+        to: usersToNotify.map((u) => ({ email: u.email, name: u.name })),
+        actorId: userId,
+        entity: { type: "Post", id: post.id },
+        vars: {
+          postTitle: post.title,
+          projectName: post.project?.name ?? "",
+          postUrl: appUrl(`/dashboard/projects/posts/${post.id}`),
+          actorName: session.user.name ?? "A designer",
+        },
       });
-
-      // lib/smtp.ts reads every stored format (vault, older crypto-js AES, legacy) in one place.
-      let decryptedPassword: string;
-      try {
-        decryptedPassword = decryptSmtpPassword(smtpDetails?.password ?? '');
-        if (!decryptedPassword) throw new Error('No SMTP password is stored');
-      } catch (decryptError) {
-        console.error('Failed to decrypt SMTP password:', decryptError instanceof Error ? decryptError.message : decryptError);
-        return;
-      }
-
-      if (!smtpDetails || !smtpDetails.isVerified) {
-        console.error(`[Design Status API] SMTP not configured or verified for user ID: ${userId}`);
-      } else {
-        const transporter = nodemailer.createTransport({
-          host: smtpDetails.host,
-          port: smtpDetails.port,
-          secure: smtpDetails.port === 465,
-          auth: { user: smtpDetails.username, pass: decryptedPassword },
-          tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
-        });
-
-        // Do not await transporter.verify() to prevent long hangs if SMTP is misconfigured
-        // await transporter.verify();
-
-        const postWithAssets = await prisma.post.findFirst({
-          where: { id: params.id },
-          select: {
-            assets: {
-              where: { isReference: false, isEdited: false },
-              orderBy: { order: "asc" },
-              select: { url: true },
-              take: 1,
-            },
-          },
-        });
-
-        let assetUrl: string | null = null;
-        if (postWithAssets?.assets && postWithAssets.assets.length > 0) {
-          assetUrl = `${APP_BASE_URL}${postWithAssets.assets[0].url}`;
-        }
-
-        const statusVerb = newStatus === PostStatus.SUBMITTED ? "submitted" : "resubmitted";
-        const dashboardUrl = `${APP_BASE_URL}/dashboard/projects/posts?projectId=${post.projectId}`;
-        const currentYear = currentTime.getFullYear().toString();
-        const formattedDate = currentTime.toLocaleString("en-US", {
-          weekday: "long",
-          year: "numeric",
-          month: "long",
-          day: "numeric",
-          hour: "numeric",
-          minute: "numeric",
-          hour12: true,
-        });
-
-        // Send individual emails to each recipient
-        for (const user of usersToNotify) {
-          if (!user.email) continue;
-
-          let emailHtml = submissionEmailTemplate!;
-          const recipientName = user.name || "Team Member";
-          
-          emailHtml = emailHtml.replace(/\{\{ status \}\}/g, (newStatus as string) || "");
-          emailHtml = emailHtml.replace(/\{\{ statusVerb \}\}/g, statusVerb);
-          emailHtml = emailHtml.replace(/\{\{ recipientName \}\}/g, recipientName);
-          emailHtml = emailHtml.replace(/\{\{ postTitle \}\}/g, post.title);
-          emailHtml = emailHtml.replace(/\{\{ projectName \}\}/g, post.project.name);
-          emailHtml = emailHtml.replace(/\{\{ submittedByName \}\}/g, session.user.name || "");
-          emailHtml = emailHtml.replace(/\{\{ submittedAt \}\}/g, formattedDate);
-          emailHtml = emailHtml.replace(/\{\{ dashboardUrl \}\}/g, dashboardUrl);
-          emailHtml = emailHtml.replace(/\{\{ currentYear \}\}/g, currentYear);
-
-          if (feedback) {
-            emailHtml = emailHtml.replace(/\{\{ #feedback \}\}/g, "");
-            emailHtml = emailHtml.replace(/\{\{ \/feedback \}\}/g, "");
-            emailHtml = emailHtml.replace(/\{\{ feedback \}\}/g, feedback);
-          } else {
-            emailHtml = emailHtml.replace(/\{\{ #feedback \}\}[\s\S]*?\{\{ \/feedback \}\}/g, "");
-          }
-
-          if (assetUrl) {
-            emailHtml = emailHtml.replace(/\{\{ #assetUrl \}\}/g, "");
-            emailHtml = emailHtml.replace(/\{\{ \/assetUrl \}\}/g, "");
-            emailHtml = emailHtml.replace(/\{\{ assetUrl \}\}/g, assetUrl);
-          } else {
-            emailHtml = emailHtml.replace(/\{\{ #assetUrl \}\}[\s\S]*?\{\{ \/assetUrl \}\}/g, "");
-          }
-
-          try {
-            await transporter.sendMail({
-              from: formatFrom(smtpDetails.username),
-              to: user.email,
-              subject: `Post ${newStatus}: ${post.title}`,
-              html: emailHtml,
-              // HTML-only mail is a heavy spam signal; this is the text/plain alternative.
-              text: htmlToText(emailHtml),
-            });
-            console.log(`[Design Status API] ${newStatus} email sent successfully to ${user.email}`);
-          } catch (sendError: any) {
-            console.error(`[Design Status API] Error sending email to ${user.email}:`, sendError);
-          }
-        }
-      }
-    } catch (emailError: any) {
-      console.error(`[Design Status API] Error sending ${newStatus} email:`, emailError);
     }
-  })();
-}
 
     return NextResponse.json({
       message: "Assets uploaded and status updated successfully",

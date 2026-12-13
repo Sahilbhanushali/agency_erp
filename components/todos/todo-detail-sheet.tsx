@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useState } from "react"
 import toast from "react-hot-toast"
 import {
@@ -60,6 +61,8 @@ export interface TodoDetailItem {
   progress: number
   blocker?: string | null
   taskId?: string | null
+  postId?: string | null
+  post?: { id: string; title: string; status?: string; project?: { id: string; name: string } | null } | null
   completedAt?: string | null
   createdAt: string | Date
   updatedAt: string | Date
@@ -360,10 +363,23 @@ export default function TodoDetailSheet({
                     {todo.task.status}
                   </Badge>
                 </div>
-                <p className="font-medium text-foreground">{todo.task.title}</p>
+                <Link href={`/dashboard/tasks?scope=all&task=${todo.task.id}`} className="font-medium text-foreground hover:underline">{todo.task.title}</Link>
                 {todo.task.project && (
                   <p className="text-muted-foreground">Project: {todo.task.project.name}</p>
                 )}
+              </div>
+            )}
+
+            {/* Related post: the to-do's own link, or its task's */}
+            {(todo.post ?? todo.task?.post) && (
+              <div className="space-y-1 rounded-lg border border-border bg-card p-3 text-xs">
+                <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> Related post
+                </span>
+                <Link href={`/dashboard/projects/posts/${(todo.post ?? todo.task?.post)!.id}`} className="block font-medium text-foreground hover:underline">
+                  {(todo.post ?? todo.task?.post)!.title}
+                </Link>
+                {todo.post?.project && <p className="text-muted-foreground">Project: {todo.post.project.name}</p>}
               </div>
             )}
 

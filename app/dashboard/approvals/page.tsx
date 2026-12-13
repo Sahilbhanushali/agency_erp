@@ -1030,7 +1030,7 @@ const ApprovalTab: React.FC = () => {
                 <p className="text-foreground">{selectedPost.designerHeadApproval}</p>
               </div>
               <div>
-                <h4 className="font-semibold text-sm text-foreground mb-1">Posting Date</h4>
+                <h4 className="font-semibold text-sm text-foreground mb-1">Planned publish date</h4>
                 <p className="text-foreground">
                   {selectedPost.scheduledAt 
                     ? format(new Date(selectedPost.scheduledAt), "PPP ppp") 

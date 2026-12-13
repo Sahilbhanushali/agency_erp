@@ -1,11 +1,10 @@
 import { POST_CONTENT_TYPES, isPresentationFile, isSocialPublishable } from "@/lib/posts/content-types";
+import { CLIENT_SUMMARY_SELECT, PUBLIC_USER_SELECT } from "@/lib/users/public"
 import { type NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { PostAssigned } from '@/components/emails/PostAssigned';
-import { createEmailService } from '@/lib/emailService';
-import { renderPostAssignedEmail } from '@/lib/renderEmail';
+import { appUrl, sendTemplateInBackground, usersAsRecipients } from "@/lib/mail/send";
 import { promises as fs } from "fs";
 import path from "path";
 
@@ -326,7 +325,7 @@ export async function POST(request: NextRequest) {
         },
       },
       include: {
-        project: { include: { client: true, clientCompany: { select: { name: true, logo: true } } } },
+        project: { include: { client: { select: CLIENT_SUMMARY_SELECT }, clientCompany: { select: { name: true, logo: true } } } },
         createdBy: { select: { id: true, name: true, email: true, role: true } },
         assignedTo: { select: { id: true, name: true, email: true, role: true } },
         festival: { select: { id: true, name: true, description: true, date: true, primaryType: true } },
@@ -419,42 +418,21 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // Find smtpDetails for email
-      const smtpDetails = await prisma.smtpDetails.findUnique({
-        where: { userId: parseInt(session.user.id, 10) },
+      // Each newly assigned person gets the "Post assigned" email, from the creator's
+      // mailbox when they have one (lib/mail). Best-effort; never fails the create.
+      sendTemplateInBackground({
+        key: "post.assigned",
+        to: await usersAsRecipients(validatedAssignedUserIds, parseInt(session.user.id, 10)),
+        actorId: parseInt(session.user.id, 10),
+        entity: { type: "Post", id: post.id },
+        vars: {
+          postTitle: post.title,
+          projectName: project.name,
+          postUrl: appUrl(`/dashboard/projects/posts/${post.id}`),
+          assignedBy: session.user.name ?? "Someone",
+          dueDate: post.designDueDate ? new Date(post.designDueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "not set",
+        },
       });
-
-      // Create email tasks for all assigned designers
-      const emailPromises = assignedUsers.map(async (assignedUser) => {
-        if (assignedUser.email && smtpDetails && smtpDetails.isActive) {
-          try {
-            const emailService = createEmailService(parseInt(session.user.id, 10));
-            await emailService.initialize();
-            
-            const { html, text } = renderPostAssignedEmail({
-              post: {
-                title: post.title,
-                project: { name: project.name },
-                type: post.type,
-                platforms: platforms.map(p => ({ platform: p })),
-              },
-              designerName: assignedUser.name,
-            });
-
-            await emailService.sendEmail({
-              to: assignedUser.email,
-              subject: `New Post Assignment: ${post.title}`,
-              html,
-              text,
-            });
-            console.log(`Email sent successfully to ${assignedUser.email}`);
-          } catch (emailError) {
-            console.error(`Failed to send assignment email to ${assignedUser.email}:`, emailError);
-          }
-        }
-      });
-      
-      await Promise.allSettled(emailPromises);
     }
 
     return NextResponse.json(post, { status: 201 });
@@ -480,6 +458,14 @@ export async function POST(request: NextRequest) {
 }
 
 
+
+const POST_SORTS = ["createdAt", "updatedAt", "scheduledAt", "title", "status", "type"] as const
+/** Newest first by default; ?sort=&dir= for sortable lists. Undated posts sort last. */
+function postOrder(sort: string | null, dir: string | null): any {
+  const d = dir === "asc" ? "asc" : "desc"
+  if (!sort || !(POST_SORTS as readonly string[]).includes(sort)) return { createdAt: "desc" }
+  return [sort === "scheduledAt" ? { scheduledAt: { sort: d, nulls: "last" } } : { [sort]: d }, { createdAt: "desc" }]
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -557,12 +543,12 @@ export async function GET(request: NextRequest) {
     const findOptions: any = {
       where: whereClause,
       include: {
-        project: { include: { client: true, clientCompany: { select: { name: true, logo: true } } } },
-        createdBy: true,
-        assignedTo: true,
+        project: { include: { client: { select: CLIENT_SUMMARY_SELECT }, clientCompany: { select: { name: true, logo: true } } } },
+        createdBy: { select: PUBLIC_USER_SELECT },
+        assignedTo: { select: PUBLIC_USER_SELECT },
         assets: true,
         comments: {
-          include: { user: true },
+          include: { user: { select: PUBLIC_USER_SELECT } },
           orderBy: { createdAt: "desc" },
           take: 3,
         },
@@ -576,7 +562,7 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: postOrder(searchParams.get("sort"), searchParams.get("dir")),
     };
 
     if (page) {

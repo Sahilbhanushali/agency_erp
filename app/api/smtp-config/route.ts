@@ -87,7 +87,8 @@ export async function POST(request: NextRequest) {
 
     // Validate required fields
     if (!host || !port || !username || !password || !encryption || !userId) {
-      console.log('Missing fields:', { host, port, username, password, encryption, userId });
+      // Never log the password itself — only which fields are missing.
+      console.warn('[smtp-config] missing fields:', Object.entries({ host, port, username, password, encryption, userId }).filter(([, v]) => !v).map(([k]) => k));
       return NextResponse.json(
         { error: 'All fields are required, including userId' },
         { status: 400 }

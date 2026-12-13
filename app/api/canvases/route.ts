@@ -19,7 +19,7 @@ const PAGE = 48
 
 const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
-  kind: z.enum(["CANVAS", "MOODBOARD"]).optional(),
+  kind: z.enum(["CANVAS", "MOODBOARD", "DESIGN"]).optional(),
   clientId: z.string().max(40).optional(),
   projectId: z.string().max(40).optional(),
   postId: z.string().max(40).optional(),
@@ -79,6 +79,7 @@ export async function POST(request: NextRequest) {
         title: input.title,
         description: input.description || null,
         kind: input.kind,
+        ...(input.kind === "DESIGN" ? { width: input.width, height: input.height, background: input.background ?? "#ffffff" } : input.background ? { background: input.background } : {}),
         clientId: input.clientId ?? null,
         projectId: input.projectId ?? null,
         postId: input.postId ?? null,
@@ -91,7 +92,7 @@ export async function POST(request: NextRequest) {
       },
       select: CANVAS_SUMMARY_SELECT,
     })
-    await logCanvasActivity(canvas.id, auth.userId, "CREATED", `Created ${input.kind === "MOODBOARD" ? "mood board" : "board"} “${canvas.title}”`)
+    await logCanvasActivity(canvas.id, auth.userId, "CREATED", `Created ${input.kind === "MOODBOARD" ? "mood board" : input.kind === "DESIGN" ? `design (${input.width}×${input.height})` : "board"} “${canvas.title}”`)
     return NextResponse.json(canvas, { status: 201 })
   } catch (error) {
     return canvasErrorResponse(error, "create")

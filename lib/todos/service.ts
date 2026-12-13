@@ -41,11 +41,13 @@ export const todoSelect = {
   progress: true,
   blocker: true,
   taskId: true,
+  postId: true,
   position: true,
   completedAt: true,
   createdAt: true,
   updatedAt: true,
   user: { select: { id: true, name: true, email: true, avatar: true } },
+  post: { select: { id: true, title: true, status: true, project: { select: { id: true, name: true } } } },
   task: {
     select: {
       id: true,
@@ -84,7 +86,7 @@ export async function syncTasksDueToday(userId: number, date: Date = new Date())
       dueDate: { gte: day, lt: nextDay },
       status: { notIn: ["DONE", "CANCELLED"] },
     },
-    select: { id: true, title: true, priority: true, position: true },
+    select: { id: true, title: true, priority: true, position: true, postId: true },
   })
   if (due.length === 0) return { added: 0 }
 
@@ -103,6 +105,7 @@ export async function syncTasksDueToday(userId: number, date: Date = new Date())
       title: task.title,
       priority: task.priority,
       taskId: task.id,
+      postId: task.postId,
       position: 1000 + i,
     })),
     skipDuplicates: true,
@@ -111,17 +114,32 @@ export async function syncTasksDueToday(userId: number, date: Date = new Date())
 }
 
 /**
- * Carry yesterday's unfinished work into today, once, marked so it is visible as
- * carried over rather than silently re-planned.
+ * Carry unfinished work forward into today, marked so it is visible as carried over
+ * rather than silently re-planned.
+ *
+ * Two bugs used to stop work after a hop or two:
+ *   - carried copies are CARRIED_OVER, which the query did not include, so an item moved
+ *     forward exactly once and was then dropped;
+ *   - only "yesterday" was read, so after a weekend or a day off (no plan that day)
+ *     Friday's unfinished items never reached Monday.
+ * Now it reads the person's most recent planned day before today (up to 60 days back)
+ * and carries everything still open there, including items that were already carried.
  */
 export async function carryOverUnfinished(userId: number, date: Date = new Date()) {
   const today = dayStart(date)
-  const yesterday = new Date(today)
-  yesterday.setDate(yesterday.getDate() - 1)
+  const since = new Date(today)
+  since.setDate(since.getDate() - 60)
+
+  const last = await prisma.dailyTodo.findFirst({
+    where: { userId, date: { lt: today, gte: since } },
+    orderBy: { date: "desc" },
+    select: { date: true },
+  })
+  if (!last) return { carried: 0 }
 
   const stale = await prisma.dailyTodo.findMany({
-    where: { userId, date: yesterday, status: { in: ["PENDING", "IN_PROGRESS", "BLOCKED"] } },
-    select: { id: true, title: true, notes: true, priority: true, blocker: true, progress: true, taskId: true },
+    where: { userId, date: last.date, status: { in: ["PENDING", "IN_PROGRESS", "BLOCKED", "CARRIED_OVER"] } },
+    select: { id: true, title: true, notes: true, priority: true, blocker: true, progress: true, taskId: true, postId: true },
   })
   if (stale.length === 0) return { carried: 0 }
 
@@ -147,6 +165,7 @@ export async function carryOverUnfinished(userId: number, date: Date = new Date(
       blocker: s.blocker,
       progress: s.progress,
       taskId: s.taskId,
+      postId: s.postId,
       status: "CARRIED_OVER" as const,
       position: 2000 + i,
     })),

@@ -103,7 +103,7 @@ export default function TaskTable({
             {(showDeadlines || showOverdue || showAll) && (
               <TableHead>Design Due</TableHead>
             )}
-            <TableHead>Post Date</TableHead>
+            <TableHead>Publish date</TableHead>
             <TableHead>Assets</TableHead>
             <TableHead>Platforms</TableHead>
             <TableHead>Feedback</TableHead>

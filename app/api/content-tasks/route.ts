@@ -1,4 +1,5 @@
 import { getServerSession } from "next-auth/next";
+import { PUBLIC_USER_SELECT } from "@/lib/users/public"
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma"; // Assume prisma client is set up
 import { NextResponse } from "next/server";
@@ -29,7 +30,7 @@ export async function GET() {
           include: {
             assets: true,
             platforms: true,
-            assignedTo: true,
+            assignedTo: { select: PUBLIC_USER_SELECT },
             comments: true,
           },
         },

@@ -187,6 +187,10 @@ model User {
   createdTasks       Task[]                 @relation("CreatedTasks")
   assignedTasks      Task[]                 @relation("TaskAssignees")
   taskEventsActed    TaskEvent[]            @relation("TaskEventActor")
+  postEventsActed    PostEvent[]            @relation("PostEventActor")
+  emailTemplatesEdited EmailTemplate[]      @relation("EmailTemplateEditor")
+  canvasShareLinks     CanvasShareLink[]    @relation("CanvasShareLinkCreator")
+  emailLogsActed       EmailLog[]           @relation("EmailLogActor")
   taskEventsAbout    TaskEvent[]            @relation("TaskEventSubject")
   createdContracts   Contract[]             @relation("CreatedContracts")
   createdAnnotations ProofAnnotation[]      @relation("CreatedAnnotations")
@@ -490,6 +494,10 @@ model Post {
   instagramMediaInsights InstagramMediaInsight[]
   tasks                  Task[]
   statusChanges          PostStatusChange[]
+  /// Non-workflow history: edits, planned-date changes, files added/removed (timeline).
+  events                 PostEvent[]
+  dailyTodos             DailyTodo[]
+  personalTodos          PersonalTodo[]
   /// The approval discussion for this post (one per post, created on first open).
   discussion             Conversation?
   canvases               Canvas[]
@@ -749,6 +757,14 @@ model SmtpDetails {
   encryption Encryption
   isActive   Boolean    @default(true) // Added
   isVerified Boolean    @default(false) // Added
+  /// The organization's sending mailbox, used when the person acting has no mailbox of
+  /// their own (and for system mail: reminders, password resets). At most one is set.
+  isOrgDefault   Boolean   @default(false)
+  /// Display name on outgoing mail, e.g. "Priya — itsmeDezino". Null = person's name.
+  fromName       String?
+  lastVerifiedAt DateTime?
+  /// The provider's last refusal, so settings can say why a mailbox is not used.
+  lastError      String?   @db.Text
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @updatedAt
   userId     Int        @unique
@@ -2844,6 +2860,8 @@ model DailyTodo {
 
   /// Set when this entry mirrors a Task due today.
   taskId String?
+  /// The post this work is for, when there is one (shown on the post's page).
+  postId String?
 
   position    Int       @default(0)
   completedAt DateTime?
@@ -2853,6 +2871,7 @@ model DailyTodo {
 
   user     User          @relation("UserTodos", fields: [userId], references: [id], onDelete: Cascade)
   task     Task?         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  post     Post?         @relation(fields: [postId], references: [id], onDelete: SetNull)
   blockers TodoBlocker[]
 
   /// One entry per task per person per day. MySQL allows repeated NULLs, so manually
@@ -2862,6 +2881,7 @@ model DailyTodo {
   @@index([date])
   @@index([status])
   @@index([priority])
+  @@index([postId])
   @@map("daily_todos")
 }
 
@@ -3302,12 +3322,18 @@ model PersonalTodo {
 
   completedAt DateTime?
 
+  /// Optional post this reminder is about. Personal todos stay private: a post's page
+  /// shows them only to their owner.
+  postId String?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user User @relation("PersonalTodos", fields: [userId], references: [id], onDelete: Cascade)
+  user User  @relation("PersonalTodos", fields: [userId], references: [id], onDelete: Cascade)
+  post Post? @relation(fields: [postId], references: [id], onDelete: SetNull)
 
   @@index([userId, completedAt])
+  @@index([postId])
   @@index([userId, dueAt])
   @@map("personal_todos")
 }
@@ -3521,6 +3547,8 @@ enum CanvasKind {
   CANVAS
   /// Board started from the mood-board template (theme, palette, typography, ...).
   MOODBOARD
+  /// A fixed-size design (post, story, thumbnail, poster…): width × height is its page.
+  DESIGN
 }
 
 enum CanvasElementType {
@@ -3532,6 +3560,8 @@ enum CanvasElementType {
   LINK
   /// A titled frame that groups the elements placed inside it.
   SECTION
+  /// A vector shape: rectangle, ellipse, triangle, line, arrow, star.
+  SHAPE
 }
 
 enum CanvasMemberRole {
@@ -3550,6 +3580,9 @@ model Canvas {
   background  String     @default("#f8fafc") @db.VarChar(16)
   /// Bumped on every structural change; clients send it back to detect stale writes.
   version     Int        @default(1)
+  /// The page size for DESIGN boards (e.g. 1080 × 1080). Null = an unbounded board.
+  width       Int?
+  height      Int?
 
   clientId  String?
   projectId String?
@@ -3568,6 +3601,7 @@ model Canvas {
 
   elements   CanvasElement[]
   members    CanvasMember[]
+  shareLinks CanvasShareLink[]
   comments   CanvasComment[]
   activities CanvasActivity[]
 
@@ -3697,4 +3731,93 @@ model ReportSettings {
   updatedAt   DateTime @updatedAt
 
   @@map("report_settings")
+}
+
+/// A post's non-workflow history, for the post timeline: edits, planned publish date
+/// changes, files added or removed. Workflow decisions live in PostStatusChange; task
+/// progress in TaskEvent. Append-only — never updated or deleted when the post changes.
+model PostEvent {
+  id        String   @id @default(cuid())
+  postId    String
+  /// EDITED | PLANNED_DATE_CHANGED | MEDIA_ADDED | MEDIA_REMOVED | TODO_LINKED | TODO_COMPLETED
+  type      String   @db.VarChar(40)
+  actorId   Int?
+  actorName String?
+  /// Changed field names, or the file's name, etc.
+  fromValue String?  @db.Text
+  toValue   String?  @db.Text
+  note      String?  @db.Text
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  post  Post  @relation(fields: [postId], references: [id], onDelete: Cascade)
+  actor User? @relation("PostEventActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([postId, createdAt])
+  @@map("post_events")
+}
+
+/// An organization's edited copy of a built-in email (lib/mail/templates.ts). Absent =
+/// the built-in default is used. Placeholders are {{variable}}; values are escaped.
+model EmailTemplate {
+  key         String   @id @db.VarChar(64)
+  subject     String   @db.Text
+  body        String   @db.Text
+  enabled     Boolean  @default(true)
+  updatedById Int?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+
+  updatedBy User? @relation("EmailTemplateEditor", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@map("email_templates")
+}
+
+/// Every attempt to send an app email: what, to whom, from which mailbox, and whether it
+/// went. Lets settings show that each flow actually delivers.
+model EmailLog {
+  id           String   @id @default(cuid())
+  templateKey  String?  @db.VarChar(64)
+  toAddress    String   @db.Text
+  subject      String   @db.Text
+  fromAddress  String?
+  /// "user:12", "org", "env" — which configuration sent it.
+  senderSource String?  @db.VarChar(40)
+  /// SENT | FAILED | SKIPPED (template disabled, or no recipient address)
+  status       String   @db.VarChar(12)
+  error        String?  @db.Text
+  messageId    String?
+  actorId      Int?
+  entityType   String?  @db.VarChar(40)
+  entityId     String?
+  createdAt    DateTime @default(now())
+
+  actor User? @relation("EmailLogActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([templateKey, createdAt])
+  @@map("email_logs")
+}
+
+/// A public, read-only link to a board (Share → Public link). The token is a credential:
+/// only its SHA-256 is stored, it can expire, and it can be revoked.
+model CanvasShareLink {
+  id           String    @id @default(cuid())
+  canvasId     String
+  tokenHash    String    @unique @db.VarChar(64)
+  /// Last characters of the token, so people can tell links apart without the secret.
+  tokenHint    String    @db.VarChar(8)
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  createdById  Int?
+  createdAt    DateTime  @default(now())
+  lastViewedAt DateTime?
+  viewCount    Int       @default(0)
+
+  canvas    Canvas @relation(fields: [canvasId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation("CanvasShareLinkCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([canvasId])
+  @@map("canvas_share_links")
 }

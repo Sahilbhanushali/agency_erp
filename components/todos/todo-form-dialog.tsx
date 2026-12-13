@@ -1,5 +1,6 @@
 "use client"
 
+import { PostPicker } from "@/components/posts/post-picker"
 import { useState, useEffect } from "react"
 import toast from "react-hot-toast"
 import { Calendar, Flag, Loader2 } from "lucide-react"
@@ -38,6 +39,7 @@ export interface TodoData {
   status?: TodoStatus
   progress?: number
   userId?: number
+  postId?: string | null
 }
 
 interface UserOption {
@@ -91,6 +93,7 @@ export default function TodoFormDialog({
   const [status, setStatus] = useState<TodoStatus>("PENDING")
   const [progress, setProgress] = useState(0)
   const [userId, setUserId] = useState<string>("")
+  const [postId, setPostId] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -106,6 +109,7 @@ export default function TodoFormDialog({
         setStatus(todo.status || "PENDING")
         setProgress(todo.progress || 0)
         setUserId(todo.userId ? String(todo.userId) : "")
+        setPostId(todo.postId ?? null)
       } else {
         setTitle("")
         setNotes("")
@@ -114,6 +118,7 @@ export default function TodoFormDialog({
         setStatus("PENDING")
         setProgress(0)
         setUserId("")
+        setPostId(null)
       }
       setErrors({})
     }
@@ -140,6 +145,7 @@ export default function TodoFormDialog({
         date: date || undefined,
         priority,
         status,
+        postId,
       }
 
       if (isEditing) {
@@ -218,6 +224,12 @@ export default function TodoFormDialog({
                 onChange={(e) => setNotes(e.target.value)}
                 rows={3}
               />
+            </div>
+
+            {/* Related post */}
+            <div className="space-y-1.5">
+              <Label htmlFor="todo-post">Related post (Optional)</Label>
+              <PostPicker id="todo-post" value={postId} onChange={(id) => setPostId(id)} />
             </div>
 
             {/* Date & Priority */}

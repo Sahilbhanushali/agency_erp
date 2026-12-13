@@ -75,11 +75,13 @@ export function QuickScheduleModal({ postId, currentSchedule, onScheduleUpdate }
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Schedule Post</DialogTitle>
-          <DialogDescription>Set when this post should be published</DialogDescription>
+          <DialogDescription>
+            Choose when this post goes live. If every required approval is in, it is scheduled now; otherwise this saves the planned date and it is scheduled once approved.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="scheduledAt">Posting Date & Time</Label>
+            <Label htmlFor="scheduledAt">Publish date &amp; time</Label>
             <Input
               id="scheduledAt"
               type="datetime-local"

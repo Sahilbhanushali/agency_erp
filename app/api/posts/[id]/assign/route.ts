@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import { appUrl, sendTemplateInBackground } from "@/lib/mail/send"
 import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import { requireCan, requirePermission } from "@/lib/api-auth"
@@ -86,19 +87,21 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
         },
       })
 
-      // Email is best-effort: a dead SMTP config must not fail the assignment.
-      try {
-        const { createEmailService } = await import("@/lib/emailService")
-        const emailService = createEmailService(auth.userId)
-        await emailService.initialize()
-        await emailService.sendEmail({
-          to: assignee.email,
-          subject: `New Task Assigned: ${post.title}`,
-          html: `<p>Hello ${assignee.name},</p><p>You have been assigned a new task: <strong>${post.title}</strong> in project <strong>${existing.project?.name ?? "—"}</strong>.</p><p>Please log in to the dashboard to view details.</p>`,
-          text: `Hello ${assignee.name},\n\nYou have been assigned a new task: ${post.title} in project ${existing.project?.name ?? "—"}.\n\nPlease log in to the dashboard to view details.`,
+      // Email is best-effort and never fails the assignment (lib/mail logs the outcome).
+      if (assignee.id !== auth.userId) {
+        sendTemplateInBackground({
+          key: "post.assigned",
+          to: [{ email: assignee.email, name: assignee.name }],
+          actorId: auth.userId,
+          entity: { type: "Post", id: post.id },
+          vars: {
+            postTitle: post.title,
+            projectName: existing.project?.name ?? "",
+            postUrl: appUrl(`/dashboard/projects/posts/${post.id}`),
+            assignedBy: auth.session.user?.name ?? "Someone",
+            dueDate: "see the post",
+          },
         })
-      } catch (emailError) {
-        console.error("[posts/assign] notification email failed:", emailError)
       }
     }
 
