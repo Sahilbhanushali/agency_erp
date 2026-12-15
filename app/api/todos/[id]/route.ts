@@ -1,3 +1,4 @@
+import { canLinkPost } from "@/lib/posts/events"
 import { type NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { can, requireSession } from "@/lib/api-auth"
@@ -39,6 +40,10 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       return NextResponse.json({ error: "Forbidden: insufficient permissions" }, { status: 403 })
     }
 
+    if (input.postId && !(await canLinkPost(auth.session, auth.userId, input.postId))) {
+      return NextResponse.json({ error: "You can't link a to-do to that post" }, { status: 422 })
+    }
+
     const becameDone = input.status === "DONE" && existing.status !== "DONE"
     const leftDone = input.status !== undefined && input.status !== "DONE" && existing.status === "DONE"
 
@@ -59,6 +64,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
         ...(input.position !== undefined ? { position: input.position } : {}),
         ...(input.progress !== undefined ? { progress: input.progress } : {}),
         ...(input.blocker !== undefined ? { blocker: input.blocker } : {}),
+        ...(input.postId !== undefined ? { postId: input.postId } : {}),
         ...(becameDone || finalStatus === "DONE"
           ? { progress: 100, completedAt: new Date(), blocker: null }
           : {}),

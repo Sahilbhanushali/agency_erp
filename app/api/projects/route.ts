@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { emailNewProjectMembers } from "@/lib/projects/notify"
 import { safeUploadName } from "@/lib/storage";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -295,6 +296,8 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    await emailNewProjectMembers(project, allAssignedUserIds, { id: parseInt(session.user.id), name: session.user.name })
+
     return NextResponse.json({
       ...project,
       strategies: strategiesData,
@@ -346,7 +349,7 @@ export async function PUT(request: NextRequest) {
     // Fetch current assigned users to disconnect those not in the new assignedUserIds
     const currentProject = await prisma.project.findUnique({
       where: { id },
-      include: { assignedUsers: true },
+      include: { assignedUsers: { select: { id: true } } },
     });
 
     const currentAssignedUserIds = currentProject?.assignedUsers.map((user: any) => user.id) || [];
@@ -495,3 +498,4 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
+

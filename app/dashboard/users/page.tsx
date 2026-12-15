@@ -26,7 +26,6 @@ import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
 import { Trash2, Edit, Plus, Search, AlertCircle, AlertTriangle, CheckCircle, Mail, RefreshCw, FileText, Clock, Send, Folder, Briefcase, Ban, UserCheck } from "lucide-react"
-import SmtpConfigForm from "@/components/SmtpConfigForm"
 import { toast } from "react-hot-toast"
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog"
 import UserProfileModal from "@/components/users/user-profile-modal"
@@ -63,20 +62,6 @@ interface Permission {
   name: string
 }
 
-interface SmtpConfig {
-  id: number
-  userId: number
-  host: string
-  port: number
-  username: string
-   password: string 
-  encryption: string
-  isActive: boolean
-  isVerified: boolean
-  createdAt: string
-  updatedAt: string
-  userEmail: string
-}
 
 export default function UsersPage() {
   const { data: session, status } = useSession()
@@ -112,12 +97,6 @@ export default function UsersPage() {
   const [resendingInviteId, setResendingInviteId] = useState<string | null>(null)
 
   // SMTP-specific state
-  const [smtpConfigs, setSmtpConfigs] = useState<SmtpConfig[]>([])
-  const [smtpLoading, setSmtpLoading] = useState(true)
-  const [smtpError, setSmtpError] = useState<string | null>(null)
-  const [showSmtpForm, setShowSmtpForm] = useState(false)
-  const [editingSmtpConfig, setEditingSmtpConfig] = useState<SmtpConfig | null>(null)
-  const [testingConnection, setTestingConnection] = useState<number | null>(null)
   const [sortBy, setSortBy] = useState<'createdAt' | 'isActive' | 'isVerified'>('createdAt')
 
   // Lets other pages link straight to a tab, e.g. /dashboard/users?tab=roles
@@ -130,7 +109,7 @@ export default function UsersPage() {
   // Fetch users, roles, permissions, and SMTP configs
   useEffect(() => {
     if (status === "authenticated") {
-      Promise.all([fetchRoles(), fetchPermissions(), fetchSmtpConfigs()])
+      Promise.all([fetchRoles(), fetchPermissions()])
     }
   }, [status])
 
@@ -210,27 +189,6 @@ export default function UsersPage() {
     } catch (error: any) {
       console.error(error)
       setError(error.message || "Failed to load permissions")
-    }
-  }
-
-  const fetchSmtpConfigs = async () => {
-    try {
-      setSmtpLoading(true)
-      const response = await fetch("/api/smtp-config", {
-        headers: {
-          "Content-Type": "application/json",
-        },
-      })
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || "Failed to fetch SMTP configurations")
-      }
-      const data = await response.json()
-      setSmtpConfigs(data.configs || [])
-    } catch (err: any) {
-      setSmtpError(err.message || "An error occurred")
-    } finally {
-      setSmtpLoading(false)
     }
   }
 
@@ -397,103 +355,6 @@ export default function UsersPage() {
     }
   }
 
-  const handleSmtpFormSubmit = async () => {
-    setShowSmtpForm(false)
-    setEditingSmtpConfig(null)
-    try {
-      await fetchSmtpConfigs()
-    } catch (err: any) {
-      setSmtpError(err.message || "An error occurred")
-    }
-  }
-
-  const [smtpToDelete, setSmtpToDelete] = useState<{ id: number; name: string } | null>(null)
-  const [isDeletingSmtp, setIsDeletingSmtp] = useState(false)
-
-  const confirmDeleteSmtp = async () => {
-    if (!smtpToDelete) return
-    setIsDeletingSmtp(true)
-    try {
-      const response = await fetch(`/api/smtp-config?id=${smtpToDelete.id}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-      })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to delete SMTP configuration")
-      }
-      toast.success("SMTP configuration deleted")
-      setSmtpToDelete(null)
-      await fetchSmtpConfigs()
-    } catch (err: any) {
-      toast.error(err.message || "Failed to delete SMTP configuration")
-    } finally {
-      setIsDeletingSmtp(false)
-    }
-  }
-
-const testSmtpConnection = async (config: SmtpConfig) => {
-  try {
-    setTestingConnection(config.id);
-
-    const response = await fetch("/api/smtp-config", {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        userId: config.userId,
-        testConnection: true,
-      }),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || "Connection test failed");
-    }
-
-    const result = await response.json();
-    toast.success(result.message || "Connection test successful!");
-    await fetchSmtpConfigs();
-  } catch (err: any) {
-    toast.error("Connection test failed: " + (err.message || "Unknown error"));
-  } finally {
-    setTestingConnection(null);
-  }
-};
-
-  const setActiveSmtpConfig = async (id: number) => {
-    try {
-      const response = await fetch("/api/smtp-config/activate", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ id }),
-      })
-
-      if (!response.ok) {
-        const errorData = await response.json()
-        throw new Error(errorData.error || "Failed to set active SMTP configuration")
-      }
-
-      await fetchSmtpConfigs()
-    } catch (err: any) {
-      setSmtpError(err.message || "An error occurred")
-    }
-  }
-
-  const sortedSmtpConfigs = [...smtpConfigs].sort((a, b) => {
-    if (sortBy === 'createdAt') {
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    } else if (sortBy === 'isActive') {
-      return (b.isActive ? 1 : 0) - (a.isActive ? 1 : 0)
-    } else if (sortBy === 'isVerified') {
-      return (b.isVerified ? 1 : 0) - (a.isVerified ? 1 : 0)
-    }
-    return 0
-  })
-
   const getRoleBadgeVariant = (role: string | null) => {
     if (!role) return "secondary"
     switch (role.toUpperCase()) {
@@ -555,21 +416,12 @@ const testSmtpConnection = async (config: SmtpConfig) => {
 
   return (
     <div className="space-y-6 animate-in fade-in-50 duration-200">
-      {(error || smtpError) && (
+      {error && (
         <div className="p-4 bg-destructive/10 border border-destructive/20 rounded-xl flex items-center justify-between shadow-2xs">
           <div className="flex items-center gap-2">
             <AlertCircle className="size-4 text-destructive shrink-0" />
-            <span className="text-xs font-medium text-destructive">{error || smtpError}</span>
+            <span className="text-xs font-medium text-destructive">{error}</span>
           </div>
-          {smtpError && smtpError !== "Forbidden: Admin access required" && (
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={fetchSmtpConfigs}
-            >
-              Retry
-            </Button>
-          )}
         </div>
       )}
 
@@ -1050,193 +902,17 @@ const testSmtpConnection = async (config: SmtpConfig) => {
         </TabsContent>
 
         <TabsContent value="smtp" className="space-y-4">
-          <div className="mb-8">
-            <h2 className="text-xl font-bold">SMTP Settings</h2>
-            <p className="text-muted-foreground">
-              Configure SMTP servers for sending emails from your application.
-            </p>
-          </div>
-
-          {smtpLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <div className="w-32 h-32 border-b-2 border-blue-600 rounded-full animate-spin"></div>
-            </div>
-          ) : smtpError === "Forbidden: Admin access required" ? (
-            <div className="p-4 bg-red-50 border border-red-200 rounded-lg flex items-center">
-              <AlertCircle className="h-5 w-5 text-red-500 mr-2" />
-              <span className="text-red-700">You do not have permission to access this page.</span>
-            </div>
-          ) : (
-            <>
-              <div className="flex items-center justify-between mb-6">
-                <div className="flex items-center space-x-2">
-                  <Button
-                    onClick={() => {
-                      setShowSmtpForm(true)
-                      setEditingSmtpConfig(null)
-                    }}
-                    className="flex items-center"
-                  >
-                    <Mail className="h-4 w-4 mr-2" />
-                    Add SMTP Configuration
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={fetchSmtpConfigs}
-                  >
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Refresh
-                  </Button>
-                </div>
-                <Select value={sortBy} onValueChange={(value) => setSortBy(value as any)}>
-                  <SelectTrigger aria-label="Sort by..." className="w-48">
-                    <SelectValue placeholder="Sort by..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="createdAt">Sort by Created Date</SelectItem>
-                    <SelectItem value="isActive">Sort by Active Status</SelectItem>
-                    <SelectItem value="isVerified">Sort by Verified Status</SelectItem>
-                  </SelectContent>
-                </Select>
+          {/* Mailboxes moved to one place: Settings → Email (per-person mailboxes with a
+              live login check, the organization default, templates and a delivery log). */}
+          <Card>
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 p-5">
+              <div>
+                <p className="text-sm font-medium text-foreground">Email mailboxes now live in Settings → Email</p>
+                <p className="text-xs text-muted-foreground">Set up each person&apos;s mailbox (e.g. Hostinger), choose the organization default, edit email templates and see what was delivered.</p>
               </div>
-
-              <div className="space-y-4">
-                {sortedSmtpConfigs.length === 0 ? (
-                  <div className="text-center py-12 bg-muted/50 rounded-lg">
-                    <Mail className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                    <h3 className="text-lg font-medium mb-2">
-                      No SMTP configurations found
-                    </h3>
-                    <p className="text-muted-foreground mb-4">
-                      Add your first SMTP configuration to start sending emails.
-                    </p>
-                    <Button
-                      onClick={() => {
-                        setShowSmtpForm(true)
-                        setEditingSmtpConfig(null)
-                      }}
-                    >
-                      Add Configuration
-                    </Button>
-                  </div>
-                ) : (
-                  sortedSmtpConfigs.map((config) => (
-                    <Card key={config.id}>
-                      <CardContent className={`p-6 ${config.isActive ? "border-green-200 bg-green-50" : "border-gray-200"}`}>
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1">
-                            <div className="flex items-center mb-2">
-                              <h3 className="text-lg font-semibold">
-                                {config.host}:{config.port}
-                              </h3>
-                              {config.isActive && (
-                                <Badge className="ml-2 bg-green-100 text-green-800">
-                                  Active
-                                </Badge>
-                              )}
-                              {config.isVerified ? (
-                                <CheckCircle className="ml-2 h-4 w-4 text-green-500" />
-                              ) : (
-                                <AlertCircle className="ml-2 h-4 w-4 text-yellow-500" />
-                              )}
-                            </div>
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-muted-foreground">
-                              <div>
-                                <span className="font-medium">Username:</span> {config.username}
-                              </div>
-                              <div>
-                                <span className="font-medium">Encryption:</span> {config.encryption}
-                              </div>
-                              <div>
-                                <span className="font-medium">User:</span> {config.userEmail}
-                              </div>
-                              <div>
-                                <span className="font-medium">Status:</span>{" "}
-                                {config.isVerified ? "Verified" : "Unverified"}
-                              </div>
-                            </div>
-                            <div className="mt-2 text-xs text-muted-foreground">
-                              Created: {new Date(config.createdAt).toLocaleDateString('en-GB')}
-                              {config.updatedAt !== config.createdAt && (
-                                <span className="ml-4">
-                                  Updated: {new Date(config.updatedAt).toLocaleDateString('en-GB')}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center space-x-2">
-                            {!config.isActive && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setActiveSmtpConfig(config.id)}
-                              >
-                                Set Active
-                              </Button>
-                            )}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => testSmtpConnection(config)}
-                              disabled={testingConnection === config.id}
-                              title="Test Connection"
-                            >
-                              <RefreshCw
-                                className={`h-4 w-4 ${testingConnection === config.id ? "animate-spin" : ""}`}
-                              />
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setEditingSmtpConfig(config)
-                                setShowSmtpForm(true)
-                              }}
-                            >
-                              <Edit className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setSmtpToDelete({ id: config.id, name: `${config.host}:${config.port} (${config.username})` })}
-                              title="Delete Configuration"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </div>
-            </>
-          )}
-
-          <Dialog open={showSmtpForm} onOpenChange={() => {
-            setShowSmtpForm(false)
-            setEditingSmtpConfig(null)
-          }}>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>{editingSmtpConfig ? "Edit SMTP Configuration" : "Add SMTP Configuration"}</DialogTitle>
-                <DialogDescription>
-                  Configure SMTP server settings for sending emails.
-                </DialogDescription>
-              </DialogHeader>
-              <SmtpConfigForm
-                users={users}
-                initialData={editingSmtpConfig}
-                onSuccess={handleSmtpFormSubmit}
-                onCancel={() => {
-                  setShowSmtpForm(false)
-                  setEditingSmtpConfig(null)
-                }}
-                smtpConfigs={smtpConfigs}  
-              />
-            </DialogContent>
-          </Dialog>
+              <Button asChild size="sm"><Link href="/dashboard/settings/email">Open email settings</Link></Button>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
 
@@ -1252,15 +928,6 @@ const testSmtpConnection = async (config: SmtpConfig) => {
         entityType="user"
         title="Deactivate this account?"
         isLoading={isDeletingUser}
-      />
-
-      <DeleteConfirmationDialog
-        isOpen={!!smtpToDelete}
-        onClose={() => setSmtpToDelete(null)}
-        onConfirm={confirmDeleteSmtp}
-        itemName={smtpToDelete?.name || "SMTP Config"}
-        entityType="smtp"
-        isLoading={isDeletingSmtp}
       />
     </div>
   )

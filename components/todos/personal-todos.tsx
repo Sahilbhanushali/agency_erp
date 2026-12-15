@@ -1,5 +1,8 @@
 "use client"
 
+import Link from "next/link"
+import { Link2 } from "lucide-react"
+import { PostPicker } from "@/components/posts/post-picker"
 import { useEffect, useState } from "react"
 import useSWR from "swr"
 import toast from "react-hot-toast"
@@ -51,7 +54,7 @@ import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDia
 
 type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT"
 
-interface PersonalTodo {
+export interface PersonalTodo {
   id: string
   title: string
   notes: string | null
@@ -59,6 +62,8 @@ interface PersonalTodo {
   dueAt: string | null
   completedAt: string | null
   createdAt: string
+  postId?: string | null
+  post?: { id: string; title: string; project?: { id: string; name: string } | null } | null
 }
 
 interface ListResponse {
@@ -91,6 +96,7 @@ const formSchema = z.object({
   notes: z.string().max(5000, "Keep notes under 5,000 characters").optional(),
   priority: z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]),
   dueAt: z.string().optional(),
+  postId: z.string().nullable().optional(),
 })
 type FormValues = z.infer<typeof formSchema>
 
@@ -340,6 +346,12 @@ export default function PersonalTodos() {
                         </span>
                       )}
                     </div>
+                    {todo.post && (
+                      <Link href={`/dashboard/projects/posts/${todo.post.id}`} className="mt-1 inline-flex max-w-full items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground hover:underline">
+                        <Link2 className="size-3 shrink-0" aria-hidden="true" />
+                        {todo.post.title}
+                      </Link>
+                    )}
                     {todo.notes && (
                       <p className="mt-1 line-clamp-2 whitespace-pre-line text-xs text-muted-foreground" title={todo.notes}>
                         {todo.notes}
@@ -395,20 +407,23 @@ export default function PersonalTodos() {
   )
 }
 
-function PersonalTodoDialog({
+export function PersonalTodoDialog({
   open,
   onOpenChange,
   todo,
   onSaved,
+  defaultPostId = null,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   todo: PersonalTodo | null
   onSaved: () => void
+  /** New reminders created from a post's page are linked to that post. */
+  defaultPostId?: string | null
 }) {
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { title: "", notes: "", priority: "MEDIUM", dueAt: "" },
+    defaultValues: { title: "", notes: "", priority: "MEDIUM", dueAt: "", postId: null },
   })
 
   // Re-seed the form each time it opens, for a new todo or the one being edited.
@@ -419,6 +434,7 @@ function PersonalTodoDialog({
       notes: todo?.notes ?? "",
       priority: todo?.priority ?? "MEDIUM",
       dueAt: toLocalInput(todo?.dueAt ?? null),
+      postId: todo?.postId ?? defaultPostId ?? null,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, todo])
@@ -430,6 +446,7 @@ function PersonalTodoDialog({
       priority: values.priority,
       // Sent as an absolute instant so the server stores what the person meant locally.
       dueAt: values.dueAt ? new Date(values.dueAt).toISOString() : null,
+      postId: values.postId ?? null,
     }
     const res = await fetch(todo ? `/api/personal-todos/${todo.id}` : "/api/personal-todos", {
       method: todo ? "PATCH" : "POST",
@@ -512,6 +529,17 @@ function PersonalTodoDialog({
                 )}
               />
             </div>
+            <FormField
+              control={form.control}
+              name="postId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Related post (optional)</FormLabel>
+                  <PostPicker value={field.value ?? null} onChange={(id) => field.onChange(id)} />
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
             <FormField
               control={form.control}
               name="notes"

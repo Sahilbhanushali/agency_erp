@@ -205,6 +205,7 @@ export async function POST(request: NextRequest) {
           name,
           role: roleObj.name,
           token: setupToken,
+          actorId: auth.userId,
         })
 
         inviteSent = true
@@ -240,7 +241,7 @@ export async function POST(request: NextRequest) {
         name: user.name,
         email: user.email,
         role: user.role?.name,
-        hasPassword: !!user.password,
+        hasPassword: !!hashedPassword,
       },
       inviteSent,
       inviteError,

@@ -1,4 +1,6 @@
 import { getServerSession } from "next-auth"
+import { emailNewProjectMembers } from "@/lib/projects/notify"
+import { CLIENT_SUMMARY_SELECT, PUBLIC_USER_SELECT } from "@/lib/users/public"
 import { authOptions } from "@/lib/auth"
 import { type NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
@@ -61,13 +63,13 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
     const project = await prisma.project.findUnique({
       where: { id },
       include: {
-        client: true,
+        client: { select: CLIENT_SUMMARY_SELECT },
         clientCompany: { select: { id: true, name: true, logo: true } },
-        manager: true,
+        manager: { select: PUBLIC_USER_SELECT },
         posts: {
           include: {
-            createdBy: true,
-            assignedTo: true,
+            createdBy: { select: PUBLIC_USER_SELECT },
+            assignedTo: { select: PUBLIC_USER_SELECT },
             festival: true,
             assets: true,
             comments: true,
@@ -77,11 +79,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
             createdAt: 'desc'
           }
         },
-        assignedUsers: {
-      include: {
-        role: true,  // This is CRITICAL - must include role relation
-      }
-    },
+        // Role is part of PUBLIC_USER_SELECT; the rest of the row (hash, ID and bank
+        // numbers, salary) is never sent.
+        assignedUsers: { select: PUBLIC_USER_SELECT },
         strategies: {
           orderBy: [
             { year: 'desc' },
@@ -129,8 +129,8 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     // Fetch current project with assigned users and strategies
     const oldProject = await prisma.project.findUnique({
       where: { id },
-      include: { 
-        assignedUsers: true,
+      include: {
+        assignedUsers: { select: { id: true } },
         strategies: true
       },
     })
@@ -268,8 +268,8 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
         },
       },
       include: {
-        client: true,
-        manager: true,
+        client: { select: CLIENT_SUMMARY_SELECT },
+        manager: { select: PUBLIC_USER_SELECT },
         strategies: true,
       },
     })
@@ -297,6 +297,11 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
         userAgent: request.headers.get("user-agent") || null,
       },
     });
+
+    // Only people who were not on the project before hear about it — saving the form
+    // used to re-email the whole team every time.
+    const added = assignedUserIds.map((id: unknown) => Number(id)).filter((id: number) => Number.isInteger(id) && !currentAssignedUserIds.includes(id))
+    await emailNewProjectMembers(project, added, { id: Number(session.user.id), name: session.user.name })
 
     return NextResponse.json({ project, strategyUpdate })
   } catch (error) {

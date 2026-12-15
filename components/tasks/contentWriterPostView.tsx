@@ -755,7 +755,7 @@ export default function ProjectTasksView({ project, onBack }: ProjectTasksViewPr
                   <SelectItem value="newest">Newest First</SelectItem>
                   <SelectItem value="oldest">Oldest First</SelectItem>
                   <SelectItem value="status">By Status</SelectItem>
-                  <SelectItem value="scheduledAt">By Posting Date</SelectItem>
+                  <SelectItem value="scheduledAt">By publish date</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -20,7 +20,11 @@ const WRITES = new Set([
  * added later.
  */
 function createClient() {
-  return new PrismaClient().$extends({
+  // A user's password hash is never part of a query result unless the query asks for it
+  // by name (`select: { password: true }` / `omit: { password: false }`) — login,
+  // password change and credential unlock do. Routes that `include` a user relation
+  // used to send every hash to the browser.
+  return new PrismaClient({ omit: { user: { password: true } } }).$extends({
     query: {
       $allModels: {
         async $allOperations({ model, operation, args, query }) {

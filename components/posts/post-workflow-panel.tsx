@@ -359,6 +359,7 @@ export function PostWorkflowPanel({ postId, onChanged }: { postId: string; onCha
           {data.timeline.length === 0 ? (
             <p className="text-xs text-muted-foreground">No workflow activity yet. Submitting the post starts its history.</p>
           ) : (
+            <div className="max-h-[320px] overflow-y-auto overscroll-contain pl-2 pr-1 [scrollbar-width:thin]" tabIndex={0} role="region" aria-label="Workflow activity">
             <ol className="space-y-3 border-l border-border pl-4">
               {data.timeline.map((entry) => (
                 <li key={entry.id} className="relative text-xs">
@@ -395,6 +396,7 @@ export function PostWorkflowPanel({ postId, onChanged }: { postId: string; onCha
                 </li>
               ))}
             </ol>
+            </div>
           )}
         </section>
       </CardContent>

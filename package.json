@@ -13,6 +13,9 @@
     "test:workflow:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-post-workflow.mjs",
     "test:reports": "node --test lib/reports/metrics.test.mjs lib/reports/attribution.test.mjs",
     "test:reports:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-performance-reports.mjs",
+    "test:ops:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-ops-modules.mjs",
+    "test:email": "node --test lib/mail/render.test.mjs",
+    "test:email:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-email-flows.mjs",
     "test:presentation": "node --test lib/posts/presentation-preview.test.ts",
     "test:credentials": "node --test lib/credentials/vault.test.ts",
     "test:ip": "node --test lib/rate-limit.test.ts",
@@ -25,7 +28,8 @@
     "build:vps": "NODE_OPTIONS=--max-old-space-size=1024 next build",
     "build:webpack": "next build",
     "check:instagram": "tsc lib/instagram/token-vault.ts lib/instagram/token-vault.check.ts lib/instagram/media-rules.ts lib/instagram/media-rules.check.ts --outDir node_modules/.cache/instagram-check --module commonjs --target es2022 --esModuleInterop --strict && node node_modules/.cache/instagram-check/token-vault.check.js && node node_modules/.cache/instagram-check/media-rules.check.js",
-    "check:chat": "tsc lib/chat/file-rules.ts lib/chat/storage.ts lib/chat/file-rules.check.ts --outDir node_modules/.cache/chat-check --module commonjs --target es2022 --esModuleInterop --strict --skipLibCheck --types node && node node_modules/.cache/chat-check/file-rules.check.js"
+    "check:chat": "tsc lib/chat/file-rules.ts lib/chat/storage.ts lib/chat/file-rules.check.ts --outDir node_modules/.cache/chat-check --module commonjs --target es2022 --esModuleInterop --strict --skipLibCheck --types node && node node_modules/.cache/chat-check/file-rules.check.js",
+    "test:studio:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-creative-studio.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -59,6 +63,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "jszip": "^3.10.2",
+    "konva": "^9.3.22",
     "lucide-react": "^0.454.0",
     "next": "^15.5.2",
     "next-auth": "latest",

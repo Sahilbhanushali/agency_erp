@@ -1,17 +1,14 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useSession } from "next-auth/react";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { XCircle, Filter, Download } from "lucide-react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { format } from "date-fns";
@@ -29,7 +26,6 @@ import ViewModeSelector from "@/components/posts/viewModeSelector";
 import BulkActions from "@/components/posts/bulkActions";
 import useSWR from "swr";
 import { toast } from "react-hot-toast";
-import { exportCalendarToExcel } from "@/utils/exportToExcel";
 import DeleteConfirmationDialog from "@/components/dialogs/DeleteConfirmationDialog";
 import { ProjectTimingBadge } from "@/components/posts/postTimingBadge";
 import { ExportLinkDialog } from "@/components/projects/export-link-dialog";
@@ -167,18 +163,7 @@ export default function PostsPage() {
   const { can, has, role: userRole, permissions: permissionsData } = usePermissions();
 
   const { data: designersData } = useSWR<User[]>("/api/users?role=Designer", fetcher);
-  const { data: clientsData } = useSWR<{ id: string; name: string; company: string }[]>(
-    "/api/clients",
-    fetcher
-  );
 
-  const [bulkImportOpen, setBulkImportOpen] = useState(false);
-  const [bulkStep, setBulkStep] = useState<1 | 2 | 3>(1);
-  const [selectedClientId, setSelectedClientId] = useState<string>("");
-  const [selectedMonth, setSelectedMonth] = useState<string>("");
-  const [selectedYear, setSelectedYear] = useState<string>(new Date().getFullYear().toString());
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [importing, setImporting] = useState(false);
 
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -207,13 +192,8 @@ export default function PostsPage() {
   const [videoPopup, setVideoPopup] = useState<{ postId: string; assetId: string } | null>(null);
   const [showMonthFilters, setShowMonthFilters] = useState(true);
   const [statusRejectDialog, setStatusRejectDialog] = useState<{ postId: string; statusType: "content" | "design"; targetStatus: string } | null>(null);
-  const [isDownloadingCatalog, setIsDownloadingCatalog] = useState(false);
-  const [downloadCatalogOpen, setDownloadCatalogOpen] = useState(false);
-  const [catalogYear, setCatalogYear] = useState<string>("");
-  const [catalogMonth, setCatalogMonth] = useState<string>("");
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [recordingTime, setRecordingTime] = useState(0); // Optional, if you want to track recording time in PostsPage
-  const [isDownloadingSample, setIsDownloadingSample] = useState(false);
   const [postToDelete, setPostToDelete] = useState<{ id: string; title: string } | null>(null);
   const [isDeletingPost, setIsDeletingPost] = useState(false);
   const [exportLinkOpen, setExportLinkOpen] = useState(false);
@@ -701,82 +681,6 @@ export default function PostsPage() {
     }
   }
 
-  const handleOpenDownloadCatalog = () => {
-    setCatalogYear(yearFilter !== "all" ? yearFilter : currentYear);
-    setCatalogMonth(monthFilter !== "all" ? monthFilter.toString() : currentMonth.toString());
-    setDownloadCatalogOpen(true);
-  };
-
-  const handleDownloadCatalog = async () => {
-    if (!urlProjectId || !catalogYear || !catalogMonth) {
-      toast.error("Please select a valid project, year, and month to download the catalog.");
-      return;
-    }
-    setIsDownloadingCatalog(true);
-    setDownloadCatalogOpen(false);
-    try {
-      const response = await fetch(`/api/projects/${urlProjectId}/catalog/${catalogYear}/${catalogMonth}`, {
-        method: "GET",
-        credentials: "include",
-      });
-      if (!response.ok) {
-        throw new Error(`Failed to fetch catalog: ${response.statusText}`);
-      }
-      const blob = await response.blob();
-      const contentDisposition = response.headers.get("Content-Disposition");
-      const filenameMatch = contentDisposition?.match(/filename="(.+?)"/);
-      const filename = filenameMatch ? filenameMatch[1] : `catalog-${urlProjectId}-${yearFilter}-${monthFilter}.pdf`;
-
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error("Error downloading catalog:", err);
-      toast.error("Failed to download catalog. Please try again.");
-    } finally {
-      setIsDownloadingCatalog(false);
-    }
-  };
-
-  const handleDownloadSample = async () => {
-    if (!urlProjectId) {
-      toast.error("Please select a valid project.");
-      return;
-    }
-    setIsDownloadingSample(true);
-    try {
-      const response = await fetch(`/api/posts/bulk/sample`, {
-        method: "GET",
-        credentials: "include",
-      });
-      if (!response.ok) {
-        throw new Error(`Failed to fetch sample: ${response.statusText}`);
-      }
-      const blob = await response.blob();
-      const contentDisposition = response.headers.get("Content-Disposition");
-      const filenameMatch = contentDisposition?.match(/filename="(.+?)"/);
-      const filename = filenameMatch ? filenameMatch[1] : `sample-${urlProjectId}.xlsx`;
-
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error("Error downloading sample:", err);
-      toast.error("Failed to download sample. Please try again.");
-    } finally {
-      setIsDownloadingSample(false);
-    }
-  };
 
   const openStatusChange = (postId: string, initialStatus?: any) => {
     // Status decisions are posts:approve / publish / status in the workflow engine; posts:update
@@ -1225,52 +1129,6 @@ export default function PostsPage() {
             </Link>
             <div className="h-5 w-px bg-border mx-1" />
             {urlProjectId && (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleOpenDownloadCatalog}
-                  disabled={isDownloadingCatalog}
-                  className="text-xs"
-                >
-                  <Download className="mr-1.5 size-3.5" />
-                  {isDownloadingCatalog ? "Downloading..." : "Strategy"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleDownloadSample}
-                  disabled={isDownloadingSample || yearFilter === "all" || monthFilter === "all"}
-                  className="text-xs"
-                >
-                  <Download className="mr-1.5 size-3.5" />
-                  {isDownloadingSample ? "Downloading..." : "Sample"}
-                </Button>
-                <Button size="sm" variant="outline" className="text-xs" onClick={() => {
-                  setBulkImportOpen(true);
-                  if (projectData?.client?.id) {
-                    setSelectedClientId(projectData.client.id);
-                    setBulkStep(2);
-                  }
-                }}>
-                  <Download className="mr-1.5 size-3.5" />
-                  Bulk Import
-                </Button>
-              </>
-            )}
-            <Button size="sm" variant="outline" className="text-xs" onClick={() => {
-              const monthText = monthFilter !== "all" 
-                ? MONTHS.find(m => m.number.toString() === monthFilter.toString())?.short 
-                : "";
-              const yearText = yearFilter !== "all" ? yearFilter : "";
-              const monthYearText = monthText || yearText ? `${monthText} - ${yearText}` : "Content Calendar";
-              const projectText = projectData?.name || "All Projects";
-              exportCalendarToExcel(filteredPosts, monthYearText, projectText);
-            }}>
-              <Download className="mr-1.5 size-3.5" />
-              Export Calendar
-            </Button>
-            {urlProjectId && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1424,187 +1282,6 @@ export default function PostsPage() {
         posts={postsData}
         onRefreshComments={fetchComments}
       />
-      <Dialog open={downloadCatalogOpen} onOpenChange={setDownloadCatalogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Download Catalog</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label>Select Year</Label>
-              <Select value={catalogYear} onValueChange={setCatalogYear}>
-                <SelectTrigger aria-label="Select Year">
-                  <SelectValue placeholder="Choose a year" />
-                </SelectTrigger>
-                <SelectContent>
-                  {uniqueYears.map((yr) => (
-                    <SelectItem key={yr} value={yr}>
-                      {yr}
-                    </SelectItem>
-                  ))}
-                  {!uniqueYears.includes(currentYear) && (
-                    <SelectItem value={currentYear}>{currentYear}</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label>Select Month</Label>
-              <Select value={catalogMonth} onValueChange={setCatalogMonth}>
-                <SelectTrigger aria-label="Select Month">
-                  <SelectValue placeholder="Choose a month" />
-                </SelectTrigger>
-                <SelectContent>
-                  {MONTHS.map((m) => (
-                    <SelectItem key={m.number} value={m.number.toString()}>
-                      {m.full}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <DialogFooter className="flex justify-between">
-            <Button
-              variant="outline"
-              onClick={() => setDownloadCatalogOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={!catalogYear || !catalogMonth || isDownloadingCatalog}
-              onClick={handleDownloadCatalog}
-            >
-              {isDownloadingCatalog ? "Downloading..." : "Download"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* BULK IMPORT MODAL */}
-      <Dialog open={bulkImportOpen} onOpenChange={setBulkImportOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Bulk Import Strategy</DialogTitle>
-          </DialogHeader>
-
-          <div className="space-y-6 py-4">
-            {/* Step 1: Select Client */}
-            {bulkStep === 1 && (
-              <div className="space-y-4">
-                <Label>Select Client</Label>
-                <Select value={selectedClientId} onValueChange={setSelectedClientId}>
-                  <SelectTrigger aria-label="Select Client">
-                    <SelectValue placeholder="Choose a client" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {clientsData?.map((client) => (
-                      <SelectItem key={client.id} value={client.id}>
-                        {client.company} ({client.name})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-
-
-            {/* Step 2: Upload File */}
-            {bulkStep === 2 && (
-              <div className="space-y-4">
-                <Label>Upload Excel File</Label>
-                <div className="grid w-full items-center gap-1.5">
-                  <Input
-                    type="file"
-                    accept=".xlsx,.xls"
-                    onChange={(e) => setImportFile(e.target.files?.[0] || null)}
-                  />
-                  {importFile && (
-                    <p className="text-sm text-muted-foreground">Selected: {importFile.name}</p>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="flex justify-between">
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (bulkStep > 1) {
-                  if (bulkStep === 2 && urlProjectId) {
-                    setBulkImportOpen(false);
-                    setImportFile(null);
-                  } else {
-                    setBulkStep((prev) => (prev - 1) as 1 | 2);
-                  }
-                } else {
-                  setBulkImportOpen(false);
-                  // Reset
-                  setSelectedClientId("");
-                  setImportFile(null);
-                  setBulkStep(1);
-                }
-              }}
-            >
-              {(bulkStep === 1 || (bulkStep === 2 && urlProjectId)) ? "Cancel" : "Back"}
-            </Button>
-
-            <Button
-              disabled={
-                (bulkStep === 1 && !selectedClientId) ||
-                (bulkStep === 2 && !importFile) ||
-                importing
-              }
-              onClick={async () => {
-                if (bulkStep < 2) {
-                  setBulkStep((prev) => (prev + 1) as 1 | 2);
-                  return;
-                }
-
-                // Step 2: Submit
-                if (!importFile || !selectedClientId) return;
-
-                setImporting(true);
-                const formData = new FormData();
-                formData.append("file", importFile);
-                formData.append("clientId", selectedClientId);
-                formData.append("projectId", urlProjectId || "");
-
-                try {
-                  const res = await fetch("/api/posts/bulk", {
-                    method: "POST",
-                    body: formData,
-                  });
-
-                  const data = await res.json();
-
-                  if (!res.ok) throw new Error(data.error || "Import failed");
-
-                  toast.success(`Imported ${data.count} posts successfully!`);
-                  mutatePosts(); // Refresh posts
-                  setBulkImportOpen(false);
-
-                  // Reset
-                  setSelectedClientId("");
-                  setImportFile(null);
-                  setBulkStep(1);
-                } catch (err: any) {
-                  toast.error(err.message || "Failed to import");
-                } finally {
-                  setImporting(false);
-                }
-              }}
-            >
-              {importing ? "Importing..." : bulkStep === 2 ? "Import" : "Next"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <DeleteConfirmationDialog
         isOpen={!!postToDelete}

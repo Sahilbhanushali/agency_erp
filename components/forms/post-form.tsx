@@ -665,49 +665,7 @@ export function PostForm({ projects, designers, post, initialProjectId, initialA
           icon: <CheckCircle className="h-4 w-4" />,
         });
 
-        const emailData = {
-          title: formData.title,
-          caption: formData.caption,
-          type: formData.type,
-          platforms: formData.platforms,
-          projectId: formData.projectId,
-          scheduledAt: formData.scheduledAt,
-          designDueDate: formData.designDueDate,
-          assignedToId: formData.assignedToIds && formData.assignedToIds.length > 0 ? formData.assignedToIds : null,
-          festivalId: formData.festivalId ? parseInt(formData.festivalId) : null,
-          customData: Object.keys(customData).length > 0 ? customData : null,
-          writeUp: formData.writeUp,
-        };
-
-        if (formData.assignedToIds && formData.assignedToIds.length > 0) {
-          try {
-            const emailResponse = await fetch("/api/email", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(emailData),
-            });
-
-            if (!emailResponse.ok) {
-              const emailErrorData = await emailResponse.json();
-              console.error("Email API error:", emailErrorData);
-              toast.error(`Post saved, but failed to send email: ${emailErrorData.error || "Unknown error"}`, {
-                duration: 5000,
-                position: "top-right",
-              });
-            } else {
-              toast.success("Email notification sent to designer!", {
-                duration: 3000,
-                position: "top-right",
-              });
-            }
-          } catch (emailError) {
-            console.error("Error calling email API:", emailError);
-            toast.error("Post saved, but failed to send email: Network error", {
-              duration: 5000,
-              position: "top-right",
-            });
-          }
-        }
+        // Assignment emails are sent by the server to newly assigned people only.
 
         router.push(`/dashboard/projects/posts?projectId=${formData.projectId}`);
       } else {
@@ -1345,10 +1303,14 @@ export function PostForm({ projects, designers, post, initialProjectId, initialA
             </div>
             <div className="space-y-2">
               <Label htmlFor="scheduledAt" className={fieldErrors.scheduledAt ? "text-red-600 font-semibold" : ""}>
-                Posting Date
+                Planned publish date <span className="font-normal text-muted-foreground">(optional)</span>
               </Label>
+              <p id="scheduledAt-hint" className="text-xs text-muted-foreground">
+                When this post should go live. It drives the content calendar and design deadlines; the post is only scheduled once every required approval is in.
+              </p>
               <Input
                 id="scheduledAt"
+                aria-describedby="scheduledAt-hint"
                 type="date"
                 value={formData.scheduledAt || ""}
                 onChange={(e) => {

@@ -1,4 +1,4 @@
-export type ElementType = "IMAGE" | "TEXT" | "HEADING" | "NOTE" | "COLOR" | "LINK" | "SECTION"
+export type ElementType = "IMAGE" | "TEXT" | "HEADING" | "NOTE" | "COLOR" | "LINK" | "SECTION" | "SHAPE"
 
 export interface CanvasElementData {
   id: string
@@ -30,8 +30,11 @@ export interface CanvasDetail {
   id: string
   title: string
   description: string | null
-  kind: "CANVAS" | "MOODBOARD"
+  kind: "CANVAS" | "MOODBOARD" | "DESIGN"
   background: string
+  /** Page size of a DESIGN board; null for free boards. */
+  width: number | null
+  height: number | null
   version: number
   updatedAt: string
   client: { id: string; name: string } | null
@@ -54,18 +57,23 @@ export const TYPE_LABEL: Record<ElementType, string> = {
   COLOR: "Colour",
   LINK: "Link",
   SECTION: "Section",
+  SHAPE: "Shape",
 }
 
 /** Accessible name for an element: its type and the first words of its content. */
 export function describeElement(el: CanvasElementData): string {
   const d = el.data
-  const content = str(d.title) || str(d.text) || str(d.label) || str(d.caption) || str(d.alt) || str(d.hex) || str(d.url)
+  if (str(d.name)) return str(d.name)
+  const content = str(d.title) || str(d.text) || str(d.label) || str(d.caption) || str(d.alt) || str(d.hex) || str(d.url) || (el.type === "SHAPE" ? str(d.shape) : "")
   return `${TYPE_LABEL[el.type]}${content ? `: ${content.slice(0, 60)}` : ""}`
 }
 
-export function imageSrc(canvasId: string, data: Record<string, unknown>): string | null {
+/** Where an element's image is served from. The public share page passes its own resolver (token-checked). */
+export type ImageResolver = (storageKey: string) => string
+
+export function imageSrc(canvasId: string, data: Record<string, unknown>, resolve?: ImageResolver): string | null {
   const key = str(data.storageKey)
-  if (key) return `/api/canvases/${canvasId}/images?key=${encodeURIComponent(key)}`
+  if (key) return resolve ? resolve(key) : `/api/canvases/${canvasId}/images?key=${encodeURIComponent(key)}`
   const url = str(data.url)
   return /^https?:\/\//i.test(url) ? url : null
 }

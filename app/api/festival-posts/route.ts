@@ -1,11 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { appUrl, sendTemplateInBackground } from "@/lib/mail/send";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { Platform } from "@prisma/client";
-import { PostAssigned } from '@/components/emails/PostAssigned';
-import { createEmailService } from '@/lib/emailService';
-import { renderPostAssignedEmail } from '@/lib/renderEmail';
 import { promises as fs } from "fs";
 import path from "path";
 import { requireCan } from "@/lib/api-auth";
@@ -251,29 +249,19 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      try {
-        const emailService = createEmailService(parseInt(createdById, 10));
-        await emailService.initialize();
-        const { html, text } = renderPostAssignedEmail({
-          post: {
-            title: post.title,
-            project: { name: post.project.name },
-            type: post.type,
-            platforms: post.platforms,
-            writeUp: post.caption,
-          } as any,
-          designerName: assignedUser.name,
-        });
-        await emailService.sendEmail({
-          to: assignedUser.email,
-          subject: 'New Festival Post Assigned to You',
-          html,
-          text,
-        });
-        console.log(`Email sent successfully to ${assignedUser.email}`);
-      } catch (emailError) {
-        console.error('Error sending assignment email:', emailError);
-      }
+      sendTemplateInBackground({
+        key: "post.assigned",
+        to: [{ email: assignedUser.email, name: assignedUser.name }],
+        actorId: parseInt(createdById, 10),
+        entity: { type: "Post", id: post.id },
+        vars: {
+          postTitle: post.title,
+          projectName: post.project.name,
+          postUrl: appUrl(`/dashboard/projects/posts/${post.id}`),
+          assignedBy: "Festival planning",
+          dueDate: "see the post",
+        },
+      });
     }
 
     return NextResponse.json(post, { status: 201 });

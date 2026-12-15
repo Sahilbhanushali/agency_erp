@@ -1,58 +1,16 @@
 import { NextResponse } from "next/server";
+import { appUrl, sendTemplateInBackground } from "@/lib/mail/send";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { ContentStatus, WorkflowStage } from "@prisma/client";
-import nodemailer from "nodemailer";
-import fs from "fs/promises";
-import path from "path";
 import { requireSession } from "@/lib/api-auth";
 import { assertPostAccess, workflowErrorResponse } from "@/lib/posts/workflow";
 import { APP_BASE_URL } from "@/lib/utils"
-import { formatFrom, htmlToText } from "@/lib/smtp"
 import { clientIp } from "@/lib/rate-limit"
-import { decryptSmtpPassword } from "@/lib/smtp";
 
 // Load the email template
-const emailTemplatePath = path.join(
-  process.cwd(),
-  "public/templates",
-  "content-rejection-email-template.html"
-);
-let emailTemplate: string | null = null;
-
-const fallbackEmailTemplate = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Content Status Update</title>
-</head>
-<body style="font-family: Arial, sans-serif; color: #333;">
-  <h1 style="color: #111827;">Content {{ status }}</h1>
-  <p>Dear {{ contentWriterName }},</p>
-  <p>Your content for the post <strong>{{ postTitle }}</strong> in project <strong>{{ projectName }}</strong> has been marked as {{ status }}. Please review the feedback below and revise as needed.</p>
-  <p><strong>Feedback:</strong> {{ feedback }}</p>
-  <p><strong>Updated At:</strong> {{ updatedAt }}</p>
-  <p><a href="{{ dashboardUrl }}" style="color: #111827;">View Post in Dashboard</a></p>
-  <p>&copy; {{ currentYear }} itsmeDezino. All rights reserved.</p>
-</body>
-</html>
-`;
-
-async function loadEmailTemplate() {
-  try {
-    emailTemplate = await fs.readFile(emailTemplatePath, "utf-8");
-    console.log("[Content Status API] Email template loaded successfully");
-  } catch (error) {
-    console.error("[Content Status API] Error loading email template:", error);
-    emailTemplate = fallbackEmailTemplate;
-    console.log("[Content Status API] Using fallback email template");
-  }
-}
-
 const contentStatusSchema = z.object({
   contentStatus: z.nativeEnum(ContentStatus),
   feedback: z.string().optional(),
@@ -471,160 +429,24 @@ export async function PATCH(
       };
     });
 
-    // Send email notification for REJECTED or NEEDS_REVISION status
+    // Content rejected / needs revision: email the writer who created the post.
     if (
       ([ContentStatus.REJECTED, ContentStatus.NEEDS_REVISION, ContentStatus.NEEDS_MINOR_CHANGE] as ContentStatus[]).includes(parsedBody.contentStatus) &&
       post.createdBy
     ) {
-      try {
-        if (!emailTemplate) {
-          await loadEmailTemplate();
-        }
-
-        const smtpDetails = await prisma.smtpDetails.findUnique({
-          where: { user: userId },
-          select: {
-            host: true,
-            port: true,
-            username: true,
-            password: true,
-            encryption: true,
-            isVerified: true,
-          },
-        });
-                    // lib/smtp.ts reads every stored format (vault, older crypto-js AES, legacy) in one place.
-                    let decryptedPassword: string;
-                    try {
-                      decryptedPassword = decryptSmtpPassword(smtpDetails?.password ?? '');
-                      if (!decryptedPassword) throw new Error('No SMTP password is stored');
-                    } catch (decryptError) {
-                      console.error('Failed to decrypt SMTP password:', decryptError instanceof Error ? decryptError.message : decryptError);
-                      return NextResponse.json({ error: 'Failed to decrypt SMTP password' }, { status: 500 });
-                    }
-        
-
-        if (!smtpDetails || !smtpDetails.isVerified) {
-          console.error(
-            `[Content Status API] SMTP not configured or verified for user ID: ${userId}`
-          );
-        } else {
-          const transporter = nodemailer.createTransport({
-            host: smtpDetails.host,
-            port: smtpDetails.port,
-            secure: smtpDetails.port === 465,
-            auth: {
-              user: smtpDetails.username,
-              pass: decryptedPassword,
-            },
-            tls: {
-              minVersion: "TLSv1.2",
-              rejectUnauthorized: true,
-            },
-          });
-
-          await transporter.verify();
-
-          // Fetch asset URL
-          let assetUrl: string | null = null;
-const postWithAssets = await prisma.post.findFirst({
-  where: { id:postId },
-  select: {
-    assets: {
-      where: { isReference: false, isEdited: false },
-      orderBy: { order: "asc" },
-      select: { url: true },
-      take: 1,
-    },
-  },
-});
-
-          if (postWithAssets?.assets && postWithAssets.assets.length > 0) {
-            assetUrl = `${APP_BASE_URL}${postWithAssets.assets[0].url}`;
-          }
-
-          // Populate email template
-          let emailHtml = emailTemplate!;
-          emailHtml = emailHtml.replace(
-            "{{ contentWriterName }}",
-            post.createdBy?.name || "Content Writer"
-          );
-          emailHtml = emailHtml.replace("{{ postTitle }}", post.title);
-          emailHtml = emailHtml.replace("{{ projectName }}", post.project.name);
-          emailHtml = emailHtml.replace(
-            "{{ feedback }}",
-            parsedBody.feedback || "No feedback provided"
-          );
-          emailHtml = emailHtml.replace(
-            "{{ updatedAt }}",
-            currentTime.toLocaleString("en-US", {
-              weekday: "long",
-              year: "numeric",
-              month: "long",
-              day: "numeric",
-              hour: "numeric",
-              minute: "numeric",
-              hour12: true,
-            })
-          );
-          emailHtml = emailHtml.replace(
-            "{{ dashboardUrl }}",
-            `${APP_BASE_URL}/dashboard/projects/posts?projectId=${post.projectId}`
-          );
-          emailHtml = emailHtml.replace(
-            "{{ currentYear }}",
-            currentTime.getFullYear().toString()
-          );
-          let statusText = "Needs Revision";
-          if (parsedBody.contentStatus === ContentStatus.REJECTED) {
-            statusText = "Rejected";
-          } else if (parsedBody.contentStatus === ContentStatus.NEEDS_MINOR_CHANGE) {
-            statusText = "Needs Minor Change";
-          }
-          emailHtml = emailHtml.replace(
-            "{{ status }}",
-            statusText
-          );
-
-          // Handle conditional assetUrl section
-          if (assetUrl) {
-            emailHtml = emailHtml.replace("{{ #assetUrl }}", "");
-            emailHtml = emailHtml.replace("{{ /assetUrl }}", "");
-            emailHtml = emailHtml.replace("{{ assetUrl }}", assetUrl);
-          } else {
-            emailHtml = emailHtml.replace(
-              /{{ #assetUrl }}[\s\S]*?{{ \/assetUrl }}/g,
-              ""
-            );
-          }
-
-          let emailSubject = `Content Needs Revision: ${post.title}`;
-          if (parsedBody.contentStatus === ContentStatus.REJECTED) {
-            emailSubject = `Content Rejected: ${post.title}`;
-          } else if (parsedBody.contentStatus === ContentStatus.NEEDS_MINOR_CHANGE) {
-            emailSubject = `Content Needs Minor Change: ${post.title}`;
-          }
-
-          if (post.createdBy?.email) {
-            await transporter.sendMail({
-              from: formatFrom(smtpDetails.username),
-              to: post.createdBy.email,
-              subject: emailSubject,
-              html: emailHtml,
-              // HTML-only mail is a heavy spam signal; this is the text/plain alternative.
-              text: htmlToText(emailHtml),
-            });
-
-            console.log(
-              `[Content Status API] Email sent successfully to ${post.createdBy.email}`
-            );
-          }
-        }
-      } catch (emailError: any) {
-        console.error(
-          "[Content Status API] Error sending email:",
-          emailError
-        );
-      }
+      sendTemplateInBackground({
+        key: parsedBody.contentStatus === ContentStatus.REJECTED ? "post.rejected" : "post.changes_requested",
+        to: [{ email: post.createdBy.email, name: post.createdBy.name }],
+        actorId: userId,
+        entity: { type: "Post", id: post.id },
+        vars: {
+          postTitle: post.title,
+          projectName: post.project?.name ?? "",
+          postUrl: appUrl(`/dashboard/projects/posts/${post.id}`),
+          actorName: session.user.name ?? "A reviewer",
+          reason: parsedBody.feedback || "No reason was given.",
+        },
+      });
     }
 
     return NextResponse.json({

@@ -1,3 +1,4 @@
+import { canLinkPost } from "@/lib/posts/events"
 import { type NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/prisma"
 import { can, requireSession } from "@/lib/api-auth"
@@ -206,7 +207,8 @@ export async function GET(request: NextRequest) {
     if (targetUserId === auth.userId) {
       const [{ added }, { carried }] = await Promise.all([
         syncTasksDueToday(auth.userId, date),
-        carryOverUnfinished(auth.userId, date),
+        // Only today is carried into — opening an old day must not plant copies in the past.
+        date.getTime() === dayStart().getTime() ? carryOverUnfinished(auth.userId, date) : Promise.resolve({ carried: 0 }),
       ])
       sync = { added, carried }
     }
@@ -261,11 +263,17 @@ export async function POST(request: NextRequest) {
 
     const date = dayStart(parsed.data.date)
 
+    if (parsed.data.postId && !(await canLinkPost(auth.session, auth.userId, parsed.data.postId))) {
+      return NextResponse.json({ error: "You can't link a to-do to that post" }, { status: 422 })
+    }
+    let postId = parsed.data.postId ?? null
     if (parsed.data.taskId) {
       const task = await prisma.task.findFirst({
         where: { id: parsed.data.taskId, assignees: { some: { id: targetUserId } } },
-        select: { id: true },
+        select: { id: true, postId: true },
       })
+      // A to-do for a task on a post is work on that post.
+      if (task && !postId) postId = task.postId
       if (!task) {
         return NextResponse.json(
           { error: "That task is not assigned to this person" },
@@ -289,6 +297,7 @@ export async function POST(request: NextRequest) {
         priority: parsed.data.priority,
         status: parsed.data.status,
         taskId: parsed.data.taskId ?? null,
+        postId,
         position: (last?.position ?? 0) + 1,
       },
       select: todoSelect,

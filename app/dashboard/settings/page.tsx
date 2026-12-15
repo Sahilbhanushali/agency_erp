@@ -194,9 +194,9 @@ export default function SettingsPage() {
           </Link>
         </Button>
         <Button variant="outline" size="sm" asChild className="gap-1.5">
-          <Link href="/dashboard/settings/smtp">
+          <Link href="/dashboard/settings/email">
             <Mail className="size-3.5" />
-            SMTP Mail Settings
+            Email: mailboxes &amp; templates
           </Link>
         </Button>
       </PageHeader>

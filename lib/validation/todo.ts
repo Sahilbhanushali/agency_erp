@@ -41,6 +41,8 @@ export const todoCreateSchema = z.object({
   priority: z.enum(TODO_PRIORITIES).default("MEDIUM"),
   status: z.enum(TODO_STATUSES).default("PENDING"),
   taskId: z.string().trim().optional().nullable(),
+  /** The post this to-do is for (optional). */
+  postId: z.string().trim().min(1).max(64).optional().nullable(),
   userId: z.coerce.number().int().positive().optional(),
 })
 
@@ -53,6 +55,7 @@ export const todoUpdateSchema = z.object({
   progress: z.coerce.number().int().min(0, "0 at least").max(100, "100 at most").optional(),
   blocker: optionalNullableText,
   position: z.coerce.number().int().optional(),
+  postId: z.string().trim().min(1).max(64).optional().nullable(),
   userId: z.coerce.number().int().positive().optional(),
 })
 

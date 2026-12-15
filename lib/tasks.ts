@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma"
-import { sendMail } from "@/lib/smtp"
+import { appUrl, sendTemplate, usersAsRecipients } from "@/lib/mail/send"
 
 /**
  * Shared task helpers. These live here rather than in a route file because Next only
@@ -126,56 +126,16 @@ export function taskAccess(
   }
 }
 
-const APP_URL =
-  process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "http://localhost:3000"
-
-/** Shared chrome so every task email looks like it came from the same system. */
-function taskEmailHtml(opts: {
-  heading: string
-  intro: string
-  taskTitle: string
-  rows: [string, string][]
-  taskId: string
-  tone?: "normal" | "alert"
-}) {
-  const accent = opts.tone === "alert" ? "#b91c1c" : "#0f172a"
-  return `
-  <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:28px;border:1px solid #e2e8f0;border-radius:12px;color:#0f172a;">
-    <h1 style="margin:0 0 6px 0;font-size:18px;color:${accent};">${opts.heading}</h1>
-    <p style="margin:0 0 18px 0;font-size:14px;color:#475569;line-height:1.6;">${opts.intro}</p>
-    <div style="padding:14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
-      <p style="margin:0 0 8px 0;font-size:15px;font-weight:600;">${escapeHtml(opts.taskTitle)}</p>
-      <table style="width:100%;border-collapse:collapse;font-size:13px;">
-        ${opts.rows
-          .map(
-            ([k, v]) =>
-              `<tr><td style="padding:3px 0;color:#64748b;width:120px;">${k}</td><td style="padding:3px 0;font-weight:500;">${escapeHtml(v)}</td></tr>`,
-          )
-          .join("")}
-      </table>
-    </div>
-    <div style="margin:22px 0 0 0;">
-      <a href="${APP_URL}/dashboard/tasks?task=${opts.taskId}" style="display:inline-block;padding:11px 22px;background:#0f172a;color:#fff;text-decoration:none;border-radius:8px;font-size:13px;font-weight:600;">Open task</a>
-    </div>
-  </div>`
-}
-
-const escapeHtml = (value: string) =>
-  String(value).replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
-  )
-
 /**
- * In-app notification plus email.
- *
+ * In-app notification (always) plus an email from a template (lib/mail/templates.ts).
  * Email is best-effort and never fails the request: a task must still get assigned when
- * SMTP is down. The in-app row is what the desktop notification poller reads, so it is
- * written first and inside the caller's flow.
+ * mail is down. Each recipient gets their own message, sent from the actor's mailbox
+ * when they have one; every attempt lands in the email log.
  */
 async function notify(
   recipients: number[],
   payload: { title: string; message: string; link: string },
-  email?: { subject: string; html: string },
+  email?: { key: string; vars: Record<string, string | number | null | undefined>; actorId?: number | null; taskId: string },
 ) {
   if (recipients.length === 0) return
 
@@ -185,18 +145,18 @@ async function notify(
 
   if (!email) return
   try {
-    const people = await prisma.user.findMany({
-      where: { id: { in: recipients } },
-      select: { email: true },
-    })
-    const to = people.map((p) => p.email).filter(Boolean)
+    const to = await usersAsRecipients(recipients)
     if (to.length === 0) return
-
-    await sendMail({ to, subject: email.subject, html: email.html })
+    await sendTemplate({ key: email.key, to, vars: email.vars, actorId: email.actorId, entity: { type: "Task", id: email.taskId } })
   } catch (error) {
     console.error("[tasks] notification email failed:", error)
   }
 }
+
+const dueText = (d?: Date | null) =>
+  d ? new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "No due date"
+const statusText = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ")
+const priorityText = (p?: string) => statusText(p ?? "MEDIUM")
 
 /** Someone has been given work. Never notify a person of their own action. */
 export async function notifyTaskAssignees(
@@ -209,14 +169,6 @@ export async function notifyTaskAssignees(
   const recipients = assigneeIds.filter((id) => id !== actorId)
   if (recipients.length === 0) return
 
-  const due = details?.dueDate
-    ? new Date(details.dueDate).toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })
-    : "No due date"
-
   await notify(
     recipients,
     {
@@ -225,18 +177,16 @@ export async function notifyTaskAssignees(
       link: `/dashboard/tasks?task=${taskId}`,
     },
     {
-      subject: `New task assigned: ${title}`,
-      html: taskEmailHtml({
-        heading: "A task has been assigned to you",
-        intro: "It will also appear in My Day on the date it is due.",
+      key: "task.assigned",
+      actorId,
+      taskId,
+      vars: {
         taskTitle: title,
-        taskId,
-        rows: [
-          ["Due", due],
-          ["Priority", details?.priority ?? "MEDIUM"],
-          ...(details?.assignedBy ? ([["Assigned by", details.assignedBy]] as [string, string][]) : []),
-        ],
-      }),
+        taskUrl: appUrl(`/dashboard/tasks?task=${taskId}`),
+        dueDate: dueText(details?.dueDate),
+        priority: priorityText(details?.priority),
+        assignedBy: details?.assignedBy ?? "Someone",
+      },
     },
   )
 }
@@ -266,15 +216,16 @@ export async function notifyTaskStatusChange(
       link: `/dashboard/tasks?task=${taskId}`,
     },
     {
-      subject: `${title} — now ${to.toLowerCase().replace("_", " ")}`,
-      html: taskEmailHtml({
-        heading: "Task status changed",
-        intro: `${escapeHtml(actorName ?? "Someone")} moved this from <strong>${from.toLowerCase()}</strong> to <strong>${to.toLowerCase()}</strong>.`,
+      key: "task.status_changed",
+      actorId,
+      taskId,
+      vars: {
         taskTitle: title,
-        taskId,
-        rows: [["Was", from], ["Now", to]],
-        tone: to === "BLOCKED" ? "alert" : "normal",
-      }),
+        taskUrl: appUrl(`/dashboard/tasks?task=${taskId}`),
+        fromStatus: statusText(from),
+        toStatus: statusText(to),
+        changedBy: actorName ?? "Someone",
+      },
     },
   )
 }
@@ -302,18 +253,14 @@ export async function notifyTaskOverdue(task: {
       link: `/dashboard/tasks?task=${task.id}`,
     },
     {
-      subject: `Overdue: ${task.title}`,
-      html: taskEmailHtml({
-        heading: `Overdue by ${days} day${days === 1 ? "" : "s"}`,
-        intro: "This task has passed its due date and is not finished.",
+      key: "task.overdue",
+      taskId: task.id,
+      vars: {
         taskTitle: task.title,
-        taskId: task.id,
-        tone: "alert",
-        rows: [
-          ["Was due", task.dueDate ? new Date(task.dueDate).toLocaleDateString("en-IN") : "—"],
-          ["Overdue by", `${days} day${days === 1 ? "" : "s"}`],
-        ],
-      }),
+        taskUrl: appUrl(`/dashboard/tasks?task=${task.id}`),
+        dueDate: dueText(task.dueDate),
+        daysOverdue: days,
+      },
     },
   )
 }

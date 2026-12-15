@@ -1,7 +1,8 @@
 "use client"
 
+import { PaginationBar } from "@/components/pagination-bar"
 import { jsonFetcher } from "@/lib/fetcher";
-import { useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import useSWR from "swr"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -32,26 +33,29 @@ const fetcher = (url: string) => jsonFetcher(url);
 
 export default function CompaniesPage() {
   const router = useRouter()
-  const { data, error, isLoading, mutate } = useSWR<{ companies: Company[]; error?: string }>(
-    "/api/companies",
-    fetcher,
-  )
   const [search, setSearch] = useState("")
+  const [q, setQ] = useState("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  useEffect(() => {
+    const t = setTimeout(() => setQ(search.trim()), 300)
+    return () => clearTimeout(t)
+  }, [search])
+  useEffect(() => setPage(1), [q, pageSize])
+  // Searched and paged on the server; the browser never holds the whole list.
+  const { data, error, isLoading, mutate } = useSWR<{
+    companies: Company[]
+    total: number
+    totalPages: number
+    totals: { all: number; active: number }
+    error?: string
+  }>(`/api/companies?page=${page}&pageSize=${pageSize}${q ? `&search=${encodeURIComponent(q)}` : ""}`, fetcher, { keepPreviousData: true })
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Company | null>(null)
   const [deleting, setDeleting] = useState<Company | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
-  const companies = useMemo(() => {
-    const list = data?.companies ?? []
-    const query = search.trim().toLowerCase()
-    if (!query) return list
-    return list.filter((company) =>
-      [company.name, company.legalName, company.gstNumber, company.city]
-        .filter(Boolean)
-        .some((field) => field!.toLowerCase().includes(query)),
-    )
-  }, [data, search])
+  const companies = data?.companies ?? []
 
   const handleDelete = async () => {
     if (!deleting) return
@@ -73,8 +77,8 @@ export default function CompaniesPage() {
     }
   }
 
-  const totalCompanies = data?.companies?.length ?? 0
-  const activeCompanies = data?.companies?.filter((c) => c.isActive).length ?? 0
+  const totalCompanies = data?.totals?.all ?? 0
+  const activeCompanies = data?.totals?.active ?? 0
 
   return (
     <div className="space-y-6 animate-in fade-in-50 duration-200">
@@ -230,6 +234,17 @@ export default function CompaniesPage() {
                 ))}
               </TableBody>
             </Table>
+          </div>
+        )}
+        {data && data.total > 0 && (
+          <div className="px-4 pb-4">
+            <PaginationBar
+              info={{ page, pageSize, total: data.total, totalPages: data.totalPages }}
+              isLoading={isLoading}
+              label="companies"
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
           </div>
         )}
       </div>

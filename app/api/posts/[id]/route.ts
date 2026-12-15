@@ -1,4 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { appUrl, sendTemplateInBackground, usersAsRecipients } from "@/lib/mail/send";
+import { CLIENT_SUMMARY_SELECT, PUBLIC_USER_SELECT } from "@/lib/users/public"
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import path from "path";
@@ -434,6 +436,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         status: true, version: true, requiresClientApproval: true, scheduledAt: true, projectId: true,
         title: true, caption: true, type: true, writeUp: true, keyword: true,
         platforms: { select: { platform: true } },
+        assignedUsers: { select: { id: true } },
       },
     });
     if (!current) return NextResponse.json({ error: "Post not found" }, { status: 404 });
@@ -648,6 +651,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         ...describeSecondaryEdits(post, finalPostData, body),
       ];
 
+      // Moving the post to another project carries its work with it: tasks and boards on
+      // the post derive their project from it, and would otherwise stay on the old one.
+      const movedTo = finalPostData.projectId && finalPostData.projectId !== post.projectId ? finalPostData.projectId : null;
+
       // Update post in the database
       const saved = await tx.post.update({
         where: { id: postId },
@@ -655,15 +662,20 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         include: {
           project: {
             include: {
-              client: true,
+              client: { select: CLIENT_SUMMARY_SELECT },
             },
           },
-          createdBy: true,
-          assignedTo: true,
+          createdBy: { select: PUBLIC_USER_SELECT },
+          assignedTo: { select: PUBLIC_USER_SELECT },
           assets: true,
           platforms: true,
         },
       });
+
+      if (movedTo) {
+        await tx.task.updateMany({ where: { postId }, data: { projectId: movedTo } });
+        await tx.canvas.updateMany({ where: { postId }, data: { projectId: movedTo } });
+      }
 
       // Edit history: one row per save, on the same timeline as approvals, so "who changed
       // what, when" sits next to the decisions it affected.
@@ -690,6 +702,28 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       }
       return saved;
     });
+
+    // People newly assigned by this edit get the "Post assigned" email; those already on
+    // it are not re-notified on every save.
+    if (Array.isArray(finalPostData.assignedToIds)) {
+      const before = new Set(current.assignedUsers.map((u) => u.id));
+      const added = (finalPostData.assignedToIds as number[]).filter((id) => !before.has(id));
+      if (added.length) {
+        sendTemplateInBackground({
+          key: "post.assigned",
+          to: await usersAsRecipients(added, auth.userId),
+          actorId: auth.userId,
+          entity: { type: "Post", id: postId },
+          vars: {
+            postTitle: updatedPost.title,
+            projectName: updatedPost.project?.name ?? "",
+            postUrl: appUrl(`/dashboard/projects/posts/${postId}`),
+            assignedBy: auth.session.user?.name ?? "Someone",
+            dueDate: updatedPost.designDueDate ? new Date(updatedPost.designDueDate).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "not set",
+          },
+        });
+      }
+    }
 
     return NextResponse.json(updatedPost, { status: 200 });
   } catch (error: any) {
@@ -750,12 +784,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       const post = await prisma.post.findUnique({
         where: { id: postId },
         include: {
-          project: { include: { client: true, clientCompany: { select: { name: true, logo: true } } } },
-          createdBy: true,
-          assignedTo: true,
+          project: { include: { client: { select: CLIENT_SUMMARY_SELECT }, clientCompany: { select: { name: true, logo: true } } } },
+          createdBy: { select: PUBLIC_USER_SELECT },
+          assignedTo: { select: PUBLIC_USER_SELECT },
           assets: true,
           comments: {
-            include: { user: true },
+            include: { user: { select: PUBLIC_USER_SELECT } },
             orderBy: { createdAt: "desc" },
           },
           platforms: true,
@@ -764,9 +798,9 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
           include: {
             attachments: true, // Include ApprovalAttachment
             history: true,     // Include ApprovalHistory
-            submittedBy: true,
+            submittedBy: { select: PUBLIC_USER_SELECT },
             reviewedBy: true,
-            assignedTo: true,
+            assignedTo: { select: PUBLIC_USER_SELECT },
           },
         },
         },

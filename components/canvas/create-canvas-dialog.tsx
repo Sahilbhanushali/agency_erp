@@ -3,7 +3,8 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import useSWR from "swr"
-import { LayoutTemplate, Loader2, Palette } from "lucide-react"
+import { Frame, LayoutTemplate, Loader2, Palette } from "lucide-react"
+import { DESIGN_SIZES } from "@/lib/canvas/fonts"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -34,21 +35,29 @@ export function CreateCanvasDialog({
   onOpenChange: (open: boolean) => void
   projectId?: string
   postId?: string
-  defaultKind?: "CANVAS" | "MOODBOARD"
+  defaultKind?: "CANVAS" | "MOODBOARD" | "DESIGN"
 }) {
   const router = useRouter()
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
-  const [kind, setKind] = useState<"CANVAS" | "MOODBOARD">(defaultKind)
+  const [kind, setKind] = useState<"CANVAS" | "MOODBOARD" | "DESIGN">(defaultKind)
+  const [size, setSize] = useState<string>(DESIGN_SIZES[0].key)
+  const [custom, setCustom] = useState({ width: "1080", height: "1080" })
   const [project, setProject] = useState(projectId ?? NO_PROJECT)
   const [saving, setSaving] = useState(false)
-  const [errors, setErrors] = useState<{ title?: string; form?: string }>({})
+  const [errors, setErrors] = useState<{ title?: string; size?: string; form?: string }>({})
   const { data: projects, error: projectsError } = useSWR(open && !projectId ? "/api/projects?view=options" : null, fetcher)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!title.trim()) {
       setErrors({ title: "Give the board a title." })
+      return
+    }
+    const preset = DESIGN_SIZES.find((d) => d.key === size)
+    const dims = preset ? { width: preset.width, height: preset.height } : { width: Number(custom.width), height: Number(custom.height) }
+    if (kind === "DESIGN" && ![dims.width, dims.height].every((n) => Number.isInteger(n) && n >= 100 && n <= 8000)) {
+      setErrors({ size: "Width and height must be whole numbers between 100 and 8000 px." })
       return
     }
     setSaving(true)
@@ -61,6 +70,7 @@ export function CreateCanvasDialog({
           title: title.trim(),
           description: description.trim() || undefined,
           kind,
+          ...(kind === "DESIGN" ? dims : {}),
           projectId: project === NO_PROJECT ? null : project,
           postId: postId ?? null,
         }),
@@ -86,12 +96,13 @@ export function CreateCanvasDialog({
           </DialogHeader>
 
           <div className="space-y-4 py-4">
-            <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <legend className="mb-2 text-sm font-medium">Start from</legend>
               {(
                 [
                   { value: "MOODBOARD", label: "Mood board", hint: "Sections for theme, palette, typography, references…", icon: Palette },
                   { value: "CANVAS", label: "Blank canvas", hint: "An empty board to arrange freely.", icon: LayoutTemplate },
+                  { value: "DESIGN", label: "Design", hint: "A fixed-size post, story, thumbnail or poster to export.", icon: Frame },
                 ] as const
               ).map((option) => (
                 <label
@@ -116,6 +127,32 @@ export function CreateCanvasDialog({
                 </label>
               ))}
             </fieldset>
+
+            {kind === "DESIGN" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="canvas-size">Size</Label>
+                <Select value={size} onValueChange={setSize}>
+                  <SelectTrigger id="canvas-size" className="min-h-11"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {DESIGN_SIZES.map((d) => <SelectItem key={d.key} value={d.key}>{d.label} · {d.width}×{d.height}</SelectItem>)}
+                    <SelectItem value="custom">Custom size…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {size === "custom" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="canvas-w" className="text-xs">Width (px)</Label>
+                      <Input id="canvas-w" type="number" min={100} max={8000} value={custom.width} onChange={(e) => setCustom((c) => ({ ...c, width: e.target.value }))} aria-invalid={!!errors.size} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="canvas-h" className="text-xs">Height (px)</Label>
+                      <Input id="canvas-h" type="number" min={100} max={8000} value={custom.height} onChange={(e) => setCustom((c) => ({ ...c, height: e.target.value }))} aria-invalid={!!errors.size} />
+                    </div>
+                  </div>
+                )}
+                {errors.size && <p className="text-xs text-destructive" role="alert">{errors.size}</p>}
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="canvas-title">Title</Label>

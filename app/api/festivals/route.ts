@@ -3,13 +3,17 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireCan } from "@/lib/api-auth";
 
-export async function GET() {
+/** All festivals, or one calendar year with `?year=2026` (the festivals page). */
+export async function GET(request: Request) {
   const auth = await requireCan("festivals", "read");
   if (!auth.ok) return auth.response;
 
+  const yearParam = Number(new URL(request.url).searchParams.get("year"));
+  const year = Number.isInteger(yearParam) && yearParam > 1900 && yearParam < 3000 ? yearParam : null;
+
   try {
-    // Fetch festivals from the database
     const festivals = await prisma.festival.findMany({
+      ...(year ? { where: { date: { gte: new Date(year, 0, 1), lt: new Date(year + 1, 0, 1) } } } : {}),
       orderBy: { date: "asc" },
       select: {
         id: true,

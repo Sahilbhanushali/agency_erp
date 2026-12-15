@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { FONT_KEYS } from "./fonts"
 
 /**
  * Everything a client may write to a board, validated before it is stored. Element
@@ -6,7 +7,7 @@ import { z } from "zod"
  * request body and what other people's browsers render.
  */
 
-export const ELEMENT_TYPES = ["IMAGE", "TEXT", "HEADING", "NOTE", "COLOR", "LINK", "SECTION"] as const
+export const ELEMENT_TYPES = ["IMAGE", "TEXT", "HEADING", "NOTE", "COLOR", "LINK", "SECTION", "SHAPE"] as const
 export type ElementType = (typeof ELEMENT_TYPES)[number]
 
 const COORD = 20_000
@@ -20,6 +21,34 @@ const webUrl = z
   .url("Enter a full link starting with https://")
   .refine((v) => /^https?:\/\//i.test(v), "Only http and https links are allowed")
 
+/** On every element: how it sits on the board and in the layers list. */
+const STYLE = {
+  rotation: z.number().finite().min(-360).max(360).default(0),
+  opacity: z.number().min(0).max(1).default(1),
+  locked: z.boolean().default(false),
+  hidden: z.boolean().default(false),
+  /** Layer name shown in the layers panel; empty = described from its content. */
+  name: text(80).default(""),
+}
+const fill = z.union([hex, z.literal("")])
+
+/** Text styling shared by text, headings and notes. */
+const TYPE = {
+  /** A built-in font key, or any Google font as "gf:Family Name" (loaded on demand). */
+  fontFamily: z.union([z.enum(FONT_KEYS), z.string().regex(/^gf:[A-Za-z0-9 ]{1,60}$/, "Unknown font")]).default("inter"),
+  fontWeight: z.number().int().min(100).max(900).multipleOf(100).default(400),
+  italic: z.boolean().default(false),
+  underline: z.boolean().default(false),
+  lineHeight: z.number().min(0.8).max(3).default(1.35),
+  letterSpacing: z.number().min(-5).max(40).default(0),
+  align: z.enum(["left", "center", "right", "justify"]).default("left"),
+  textTransform: z.enum(["none", "uppercase", "lowercase", "capitalize"]).default("none"),
+  /** Highlight behind the text; "" = none. */
+  background: fill.default(""),
+}
+
+export const SHAPE_KINDS = ["rect", "ellipse", "triangle", "line", "arrow", "star", "polygon"] as const
+
 export const elementDataSchemas = {
   IMAGE: z
     .object({
@@ -29,35 +58,49 @@ export const elementDataSchemas = {
       url: webUrl.optional(),
       alt: text(300).default(""),
       caption: text(300).default(""),
+      /** cover crops to fill the frame; contain shows the whole image. */
+      fit: z.enum(["cover", "contain"]).default("cover"),
+      radius: z.number().min(0).max(2_000).default(8),
+      ...STYLE,
     })
     .strict()
     .refine((d) => !!d.storageKey !== !!d.url, "An image needs exactly one of an upload or a link"),
   TEXT: z
     .object({
       text: text(5_000).default(""),
-      fontSize: z.number().int().min(10).max(72).default(16),
+      fontSize: z.number().int().min(8).max(400).default(16),
       color: hex.default("#0f172a"),
-      align: z.enum(["left", "center", "right"]).default("left"),
+      /** Older boards stored bold as a flag; fontWeight is used from now on. */
       bold: z.boolean().default(false),
+      ...TYPE,
+      ...STYLE,
     })
     .strict(),
   HEADING: z
     .object({
       text: text(300).default("Heading"),
-      fontSize: z.number().int().min(16).max(120).default(32),
+      fontSize: z.number().int().min(12).max(400).default(32),
       color: hex.default("#0f172a"),
+      ...TYPE,
+      fontWeight: TYPE.fontWeight.default(700),
+      lineHeight: TYPE.lineHeight.default(1.15),
+      ...STYLE,
     })
     .strict(),
   NOTE: z
     .object({
       text: text(2_000).default(""),
       color: hex.default("#fef08a"),
+      fontSize: z.number().int().min(10).max(72).default(15),
+      fontFamily: TYPE.fontFamily,
+      ...STYLE,
     })
     .strict(),
   COLOR: z
     .object({
       hex: hex,
       label: text(80).default(""),
+      ...STYLE,
     })
     .strict(),
   LINK: z
@@ -65,12 +108,28 @@ export const elementDataSchemas = {
       url: webUrl,
       title: text(200).default(""),
       description: text(500).default(""),
+      ...STYLE,
     })
     .strict(),
   SECTION: z
     .object({
       title: text(120).default("Section"),
       color: hex.default("#e2e8f0"),
+      /** The section's font: its title uses it, and "apply to items inside" copies it to its text. */
+      fontFamily: TYPE.fontFamily,
+      ...STYLE,
+    })
+    .strict(),
+  SHAPE: z
+    .object({
+      shape: z.enum(SHAPE_KINDS).default("rect"),
+      fill: fill.default("#6366f1"),
+      stroke: fill.default(""),
+      strokeWidth: z.number().min(0).max(80).default(0),
+      cornerRadius: z.number().min(0).max(2_000).default(0),
+      /** Points of a star / sides of a polygon. */
+      points: z.number().int().min(3).max(24).default(5),
+      ...STYLE,
     })
     .strict(),
 } satisfies Record<ElementType, z.ZodTypeAny>
@@ -117,16 +176,23 @@ export const createCanvasSchema = z
   .object({
     title: z.string().trim().min(1, "Give the board a title").max(160),
     description: z.string().trim().max(2_000).optional(),
-    kind: z.enum(["CANVAS", "MOODBOARD"]).default("CANVAS"),
+    kind: z.enum(["CANVAS", "MOODBOARD", "DESIGN"]).default("CANVAS"),
+    /** Page size of a DESIGN (e.g. 1080 × 1080). */
+    width: z.number().int().min(100).max(8_000).optional(),
+    height: z.number().int().min(100).max(8_000).optional(),
+    background: hex.optional(),
     ...linkIds,
   })
   .strict()
+  .refine((v) => v.kind !== "DESIGN" || (v.width && v.height), { message: "Choose a size for the design", path: ["width"] })
 
 export const updateCanvasSchema = z
   .object({
     title: z.string().trim().min(1, "Give the board a title").max(160).optional(),
     description: z.string().trim().max(2_000).nullable().optional(),
     background: hex.optional(),
+    width: z.number().int().min(100).max(8_000).nullable().optional(),
+    height: z.number().int().min(100).max(8_000).nullable().optional(),
     ...linkIds,
   })
   .strict()
@@ -154,6 +220,7 @@ export const DEFAULT_SIZE: Record<ElementType, { width: number; height: number }
   COLOR: { width: 140, height: 160 },
   LINK: { width: 300, height: 120 },
   SECTION: { width: 700, height: 460 },
+  SHAPE: { width: 200, height: 200 },
 }
 
 /**
@@ -191,6 +258,13 @@ export function moodboardElements(): { type: ElementType; x: number; y: number; 
         z: i * 2 + 1,
         data: { text: section.hint, color: "#ffffff" },
       },
+      // The typography section starts with a live pairing to restyle, rather than a blank.
+      ...(section.title === "Typography"
+        ? [
+            { type: "HEADING" as const, x: x + 280, y: y + 56, width: 260, height: 70, z: 100 + i, data: { text: "Headline Aa", fontFamily: "montserrat", fontSize: 34, fontWeight: 800, name: "Heading font sample" } },
+            { type: "TEXT" as const, x: x + 280, y: y + 136, width: 260, height: 120, z: 101 + i, data: { text: "Body text sample — the quick brown fox jumps over the lazy dog. 0123456789", fontFamily: "inter", fontSize: 16, lineHeight: 1.5, name: "Body font sample" } },
+          ]
+        : []),
     ]
   })
 }

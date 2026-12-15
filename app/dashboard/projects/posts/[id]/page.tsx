@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, ArrowLeft, FolderOpen } from "lucide-react";
 import { useBreadcrumbTitle } from "@/lib/route-labels";
 import TaskPanel from "@/components/tasks/task-panel";
+import { PostRelatedTodos } from "@/components/posts/post-related-todos";
+import { PostTimeline } from "@/components/posts/post-timeline";
 import { InstagramPublishCard } from "@/components/social/instagram-publish-card";
 
 const fetcher = async (url: string) => {
@@ -79,10 +81,14 @@ export default function PostDetailPage({ params }: { params: Promise<{ id: strin
       <InstagramPublishCard postId={id} />
       {/* Work on this post that is not the post itself — revisions, approvals chasing,
           asset sourcing. Pre-linked to the post and its project. */}
-      <TaskPanel
-        link={{ postId: id, projectId: post.projectId ?? undefined }}
-        title="Tasks on this post"
-      />
+      <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
+        <TaskPanel
+          link={{ postId: id, projectId: post.projectId ?? undefined }}
+          title="Tasks on this post"
+        />
+        <PostRelatedTodos postId={id} />
+      </div>
+      <PostTimeline postId={id} />
     </div>
   );
 }

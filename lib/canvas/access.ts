@@ -10,7 +10,8 @@ import { can, contentScope, isClientContact } from "@/lib/api-auth"
  *   canvas:read     open boards at all. Which boards: ones you created, ones shared
  *                   with you, and — for roles that plan all content (contentScope
  *                   "all") — every board. Client contacts see only boards shared with them.
- *   canvas:update   change a board you own, were made EDITOR on, or plan (all scope).
+ *   canvas:update   change any board you plan (all scope). Owners edit their own boards,
+ *                   and being made EDITOR on a board lets you edit that board.
  *   canvas:delete   delete a board you own, or any board with all scope.
  *   canvas:share    share a board you own, or any board with all scope.
  */
@@ -67,15 +68,19 @@ export async function canvasAccess(session: Session, userId: number, canvasId: s
   else if (member === "VIEWER") role = "VIEWER"
   else throw new CanvasAccessError(404, "Board not found")
 
-  const [mayUpdate, mayDelete, mayShare] = await Promise.all([
+  const [mayUpdate, mayDelete, mayShare, mayCreate] = await Promise.all([
     can(session, "canvas", "update"),
     can(session, "canvas", "delete"),
     can(session, "canvas", "share"),
+    can(session, "canvas", "create"),
   ])
   const steward = role === "OWNER" || role === "PLANNER"
   return {
     role,
-    canEdit: mayUpdate && role !== "VIEWER",
+    // Being made EDITOR on a board is itself the grant to edit that board — it used to
+    // also need the global canvas:update, so "share as editor" did nothing for most
+    // roles. Owners edit what they created; planners need canvas:update.
+    canEdit: role === "EDITOR" || (role === "OWNER" && (mayUpdate || mayCreate)) || (role === "PLANNER" && mayUpdate),
     canDelete: mayDelete && steward,
     canShare: mayShare && steward,
     // Everyone who can see a board may give feedback on it; that is what sharing is for.
@@ -171,6 +176,9 @@ export const CANVAS_SUMMARY_SELECT = {
   description: true,
   kind: true,
   background: true,
+  /** Page size of a DESIGN board. */
+  width: true,
+  height: true,
   version: true,
   createdAt: true,
   updatedAt: true,

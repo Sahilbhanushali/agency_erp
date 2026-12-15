@@ -532,76 +532,6 @@ export default function ProjectForm({
     return null;
   };
 
-  const sendAssignmentEmails = async (projectId: string, assignedUserIds: number[]) => {
-    if (!projectId || projectId === "null" || projectId === "undefined") {
-      return {
-        successful: 0,
-        failed: assignedUserIds.length,
-        totalAttempted: assignedUserIds.length,
-        failedEmails: assignedUserIds.map((userId) => ({
-          userId,
-          success: false,
-          error: "Invalid project ID",
-        })),
-      };
-    }
-
-    if (!assignedUserIds.length) {
-      return {
-        successful: 0,
-        failed: 0,
-        totalAttempted: 0,
-        failedEmails: [],
-      };
-    }
-
-    const emailPromises = assignedUserIds.map(async (userId) => {
-      try {
-        const response = await fetch("/api/email/project", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            projectId: projectId,
-            assignedUserId: userId,
-          }),
-        });
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          return { userId, success: false, error: errorData.error || "Unknown error" };
-        }
-
-        return { userId, success: true };
-      } catch (error) {
-        return {
-          userId,
-          success: false,
-          error: error instanceof Error ? error.message : "Unknown error",
-        };
-      }
-    });
-
-    const results = await Promise.allSettled(emailPromises);
-
-    const successfulEmails = results
-      .filter((result): result is PromiseFulfilledResult<any> => result.status === "fulfilled")
-      .map((result) => result.value)
-      .filter((result) => result.success);
-
-    const failedEmails = results
-      .filter((result): result is PromiseFulfilledResult<any> => result.status === "fulfilled")
-      .map((result) => result.value)
-      .filter((result) => !result.success);
-
-    return {
-      successful: successfulEmails.length,
-      failed: failedEmails.length,
-      totalAttempted: assignedUserIds.length,
-      failedEmails,
-    };
-  };
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -678,13 +608,9 @@ export default function ProjectForm({
           throw new Error(errorMessage);
         }
 
-        const result = await response.json();
+        await response.json();
 
-        let projectId = isEditing ? project?.id : result.id;
-
-        if (projectId && uniqueAssignedUserIds.length > 0) {
-          await sendAssignmentEmails(projectId.toString(), uniqueAssignedUserIds);
-        }
+        // Newly added team members are emailed by the server (lib/projects/notify.ts).
 
         toast.success(`Project "${formData.name}" ${isEditing ? "updated" : "created"} successfully.`, { id: toastId });
 

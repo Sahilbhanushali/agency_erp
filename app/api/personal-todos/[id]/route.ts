@@ -1,3 +1,4 @@
+import { canLinkPost } from "@/lib/posts/events"
 import { NextResponse, type NextRequest } from "next/server"
 import { requireCan } from "@/lib/api-auth"
 import { prisma } from "@/lib/prisma"
@@ -21,6 +22,8 @@ const SELECT = {
   completedAt: true,
   createdAt: true,
   updatedAt: true,
+  postId: true,
+  post: { select: { id: true, title: true, project: { select: { id: true, name: true } } } },
 } as const
 
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -36,6 +39,9 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     )
   }
   const { completed, ...fields } = parsed.data
+  if (fields.postId && !(await canLinkPost(auth.session, auth.userId, fields.postId))) {
+    return NextResponse.json({ error: "You can't link a to-do to that post" }, { status: 422 })
+  }
 
   const { count } = await prisma.personalTodo.updateMany({
     where: { id, userId: auth.userId },

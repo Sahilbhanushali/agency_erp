@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma"
-import { sendMail } from "@/lib/smtp"
+import { sendTemplate } from "@/lib/mail/send"
 import { dayStart, summarise } from "@/lib/todos/service"
 import { namesSatisfying } from "@/lib/permissions/catalog"
 import { recipientsFor } from "@/lib/jobs/service"
@@ -181,25 +181,19 @@ export async function sendEndOfDayReports(options: { date?: Date; dryRun?: boole
 
   const send = async (to: string, rows: ReportRow[]) => {
     const overall = summarise(rows.flatMap((r) => r.todos))
-    await sendMail({
-      to,
-      subject: `Daily work report — ${label} (${overall.done}/${overall.total} done${
-        overall.blocked ? `, ${overall.blocked} blocked` : ""
-      })`,
-      html: `
-        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:720px;margin:0 auto;padding:24px;color:#0f172a;">
-          <h1 style="margin:0 0 4px 0;font-size:18px;">Daily work report</h1>
-          <p style="margin:0 0 20px 0;font-size:13px;color:#64748b;">
-            ${label} · ${rows.length} ${rows.length === 1 ? "person" : "people"} ·
-            ${overall.done}/${overall.total} items done · ${overall.completion}% overall
-          </p>
-          ${rows.map(personBlock).join("")}
-          <p style="margin:24px 0 0 0;font-size:11px;color:#94a3b8;">
-            Sent automatically at end of day. Figures come from what each person recorded.
-          </p>
-        </div>`,
+    // Wording is the "Daily work report" template (Settings → Email); the per-person
+    // table is built here and inserted as its {{report}} block.
+    const result = await sendTemplate({
+      key: "report.eod",
+      to: [{ email: to }],
+      vars: {
+        dateLabel: label,
+        summary: `${rows.length} ${rows.length === 1 ? "person" : "people"} · ${overall.done} of ${overall.total} items done${overall.blocked ? ` · ${overall.blocked} blocked` : ""} · ${overall.completion}% overall`,
+        report: rows.map(personBlock).join(""),
+      },
+      entity: { type: "EodReport", id: label },
     })
-    sent++
+    if (result.sent) sent++
   }
 
   for (const [to, entry] of inbox) await send(to, Array.from(entry.rows.values()))

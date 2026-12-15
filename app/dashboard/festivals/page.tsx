@@ -103,7 +103,8 @@ export default function FestivalsPage() {
 
   // Fetch festivals with SWR
   const { data: rawFestivals, error: festivalsError, mutate: mutateFestivals, isLoading: festivalsIsLoading } = useSWR(
-    can("festivals", "read") ? "/api/festivals" : null,
+    // Only the selected year is fetched; months are picked from it in the browser.
+    can("festivals", "read") ? `/api/festivals?year=${selectedYear}` : null,
     fetcher
   );
 

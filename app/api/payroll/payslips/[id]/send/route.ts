@@ -3,7 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import { requireCan } from "@/lib/api-auth"
 import { logAuditAction } from "@/lib/audit"
-import { sendMail } from "@/lib/smtp"
+import { sendTemplate } from "@/lib/mail/send"
 import { PayrollService } from "@/lib/payroll/payroll-service"
 import { PayrollPdfGenerator } from "@/lib/payroll/pdf-generator"
 import { resolveTemplateForPayslip } from "@/lib/payroll/payslip-template"
@@ -95,43 +95,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const safeName = (payslip.user.name || "Employee").replace(/[^a-zA-Z0-9_-]/g, "_")
     const filename = `Payslip_${safeName}_${period.replace(/\s+/g, "_")}.pdf`
 
-    const escapeHtml = (value: string) =>
-      value.replace(/[&<>"']/g, (c) =>
-        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
-      )
-
-    await sendMail({
-      to,
+    // Wording: Settings → Email → "Payslip"; the PDF is attached by the app.
+    const result = await sendTemplate({
+      key: "payroll.payslip",
+      to: [{ email: to, name: payslip.user.name }],
       cc: parsed.data.cc,
-      subject: `Payslip for ${period}`,
-      attachments: [{ filename, content: Buffer.from(pdf) }],
-      html: `
-        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#0f172a;">
-          <h1 style="margin:0 0 4px 0;font-size:18px;">Payslip for ${escapeHtml(period)}</h1>
-          <p style="margin:0 0 20px 0;font-size:13px;color:#64748b;">
-            ${escapeHtml(payslip.user.name ?? "Hello")}, your payslip is attached as a PDF.
-          </p>
-          ${
-            parsed.data.message
-              ? `<p style="margin:0 0 20px 0;font-size:13px;white-space:pre-line;">${escapeHtml(parsed.data.message)}</p>`
-              : ""
-          }
-          <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;">
-            <tr>
-              <td style="padding:10px 12px;font-size:13px;border-bottom:1px solid #f1f5f9;">Period</td>
-              <td style="padding:10px 12px;font-size:13px;border-bottom:1px solid #f1f5f9;text-align:right;">${escapeHtml(period)}</td>
-            </tr>
-            <tr>
-              <td style="padding:10px 12px;font-size:13px;font-weight:600;">Net pay</td>
-              <td style="padding:10px 12px;font-size:13px;font-weight:600;text-align:right;">${rupees(payslip.netSalary)}</td>
-            </tr>
-          </table>
-          <p style="margin:24px 0 0 0;font-size:11px;color:#94a3b8;">
-            This payslip is confidential. If you think anything is wrong, reply to this
-            email and we will look into it.
-          </p>
-        </div>`,
+      actorId: auth.userId,
+      entity: { type: "Payslip", id },
+      attachments: [{ filename, content: Buffer.from(pdf), contentType: "application/pdf" }],
+      vars: { period, netPay: rupees(payslip.netSalary), note: parsed.data.message ?? "" },
     })
+    if (!result.sent) throw new Error(result.skipped ? "The payslip email is turned off in Settings → Email" : result.errors[0] ?? "No working mailbox")
 
     await prisma.payslip.update({ where: { id }, data: { isPublished: true } })
 

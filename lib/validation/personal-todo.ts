@@ -22,6 +22,8 @@ export const personalTodoSchema = z.object({
     .transform((value) => (value ? value : null)),
   priority: z.enum(PERSONAL_TODO_PRIORITIES).default("MEDIUM"),
   dueAt: optionalDateTime,
+  /** The post this reminder is about (optional). */
+  postId: z.string().trim().min(1).max(64).optional().nullable(),
 })
 
 /** Partial edits, plus completion. userId is not a field here and never will be. */

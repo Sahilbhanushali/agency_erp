@@ -1,5 +1,7 @@
 "use client"
 
+import { PostPicker } from "@/components/posts/post-picker"
+import Link from "next/link"
 import { jsonFetcher } from "@/lib/fetcher";
 import { useState } from "react"
 import useSWR from "swr"
@@ -179,8 +181,21 @@ function PersonalTodoRow({
               {PRIORITY_CONFIG[todo.priority]?.label}
             </Badge>
 
+            {/* Related post (direct link, or through the task) */}
+            {(todo.post ?? todo.task?.post) && (
+              <Link
+                href={`/dashboard/projects/posts/${(todo.post ?? todo.task?.post)!.id}`}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex max-w-[14rem] items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground hover:underline"
+                title={`Post: ${(todo.post ?? todo.task?.post)!.title}`}
+              >
+                <Link2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {(todo.post ?? todo.task?.post)!.title}
+              </Link>
+            )}
+
             {/* Task Link */}
-            {todo.task && (
+            {todo.task && !(todo.post ?? todo.task?.post) && (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <Link2 className="h-3 w-3" aria-hidden="true" />
                 {todo.task.project?.name ?? "Task"}
@@ -281,6 +296,8 @@ export default function MyDay({ canSeeTeam = false }: { canSeeTeam: boolean }) {
   // Quick add form state
   const [quickTitle, setQuickTitle] = useState("")
   const [quickPriority, setQuickPriority] = useState<TaskPriority>("MEDIUM")
+  const [quickPostId, setQuickPostId] = useState<string | null>(null)
+  const [quickLinkOpen, setQuickLinkOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
 
@@ -350,6 +367,7 @@ export default function MyDay({ canSeeTeam = false }: { canSeeTeam: boolean }) {
           title: quickTitle.trim(),
           priority: quickPriority,
           date: selectedDate,
+          ...(quickPostId ? { postId: quickPostId } : {}),
         }),
       })
       const json = await res.json()
@@ -359,6 +377,7 @@ export default function MyDay({ canSeeTeam = false }: { canSeeTeam: boolean }) {
       }
       setQuickTitle("")
       setQuickPriority("MEDIUM")
+      setQuickPostId(null)
       toast.success("Todo added to today's plan")
       mutate()
     } catch {
@@ -567,6 +586,16 @@ export default function MyDay({ canSeeTeam = false }: { canSeeTeam: boolean }) {
                 </Button>
               </div>
             </form>
+            {quickLinkOpen || quickPostId ? (
+              <div className="max-w-md space-y-1">
+                <Label htmlFor="quick-todo-post" className="text-xs text-muted-foreground">Related post (optional)</Label>
+                <PostPicker id="quick-todo-post" value={quickPostId} onChange={(id) => (setQuickPostId(id), !id && setQuickLinkOpen(false))} />
+              </div>
+            ) : (
+              <button type="button" onClick={() => setQuickLinkOpen(true)} className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+                <Link2 className="h-3.5 w-3.5" aria-hidden="true" /> Link to a post
+              </button>
+            )}
 
             {/* Todo Items List */}
             {isLoading ? (
