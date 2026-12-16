@@ -24,7 +24,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
       where: { id },
       select: {
         id: true, name: true, description: true, image: true, isActive: true,
-        startDate: true, endDate: true, createdAt: true, updatedAt: true, postTypes: true,
+        startDate: true, endDate: true, createdAt: true, updatedAt: true, postTypes: true, type: true, budget: true,
         client: { select: { id: true, name: true, email: true, phone: true, company: true, avatar: true } },
         clientCompany: { select: { id: true, name: true, logo: true } },
         manager: { select: PUBLIC_USER_SELECT },
@@ -111,6 +111,8 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
       project: {
         ...project,
         postTypes: undefined,
+        // The agreed price is commercial: only people who can edit the project see it.
+        budget: canEdit && project.budget !== null ? project.budget.toString() : null,
         clientName: projectCompanyName(project) ?? project.client?.name ?? null,
         clientLogo: projectLogo(project),
       },

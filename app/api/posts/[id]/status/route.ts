@@ -140,10 +140,10 @@ export async function PATCH(
     if (!parsedBody.success) {
       console.warn(
         "[Design Status API] Invalid request body:",
-        parsedBody.error.errors
+        parsedBody.error.issues
       );
       return NextResponse.json(
-        { error: "Invalid request body", details: parsedBody.error.errors },
+        { error: "Invalid request body", details: parsedBody.error.issues },
         { status: 400 }
       );
     }

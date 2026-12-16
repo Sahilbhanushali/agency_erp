@@ -758,7 +758,9 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
           </CardContent>
         </Card>
       ) : viewMode === "kanban" ? (
-        <div className="grid gap-4 lg:grid-cols-5">
+        // Phones/tablets: columns side by side, scrolled sideways. Desktop: five across.
+        // Each column scrolls on its own so a long one never stretches the page.
+        <div className="-mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto px-1 pb-2 lg:grid lg:snap-none lg:grid-cols-5 lg:overflow-visible">
           {TASK_STATUS_ORDER.map((status) => {
             const items = columns.get(status) ?? []
             return (
@@ -774,16 +776,21 @@ export default function TaskBoard({ perms }: { perms: TaskPerms }) {
                   event.preventDefault()
                   if (canManage) handleDrop(status)
                 }}
-                className={`rounded-xl border border-dashed p-2 transition-colors ${
+                aria-label={`${TASK_STATUS_LABELS[status]} (${items.length})`}
+                className={`flex max-h-[calc(100dvh-14rem)] min-h-[16rem] w-[min(18rem,85vw)] shrink-0 snap-start flex-col rounded-xl border border-dashed p-2 transition-colors lg:w-auto lg:min-w-0 ${
                   dropTarget === status ? "border-primary bg-primary/5" : "border-border"
                 }`}
               >
-                <h3 className="flex items-center justify-between px-1 py-2 text-sm font-medium">
+                <h3 className="flex shrink-0 items-center justify-between px-1 py-2 text-sm font-medium">
                   {TASK_STATUS_LABELS[status]}
                   <span className="text-xs text-muted-foreground">{items.length}</span>
                 </h3>
 
-                <div className="space-y-2">
+                <div
+                  className="-mr-1 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-width:thin]"
+                  tabIndex={items.length > 0 ? 0 : undefined}
+                  aria-label={`${TASK_STATUS_LABELS[status]} tasks`}
+                >
                   {items.map((task) => (
                     <article
                       key={task.id}

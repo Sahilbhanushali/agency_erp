@@ -237,7 +237,7 @@ export default function NewProjectPage() {
     <div className="space-y-6 animate-in fade-in-50 duration-200">
       <PageHeader
         title="Create New Project"
-        description="Set up a new client campaign with assigned managers, lead designers, and monthly deliverable goals."
+        description="A monthly social-media campaign, or a one-off job like a website, logo or ad campaign."
       >
         <Button variant="outline" size="sm" asChild className="gap-1.5">
           <Link href="/dashboard/projects">

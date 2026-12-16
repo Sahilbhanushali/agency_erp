@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { updateSchemaOf } from "@/lib/validation/partial"
 
 /** Blank strings from HTML inputs mean "not set", not "empty value". */
 const optionalLongText = z
@@ -48,7 +49,7 @@ export const quotationSchema = z.object({
 })
 
 /** Status moves through its own endpoint-level rules; the editor never sets it directly. */
-export const quotationUpdateSchema = quotationSchema.partial().extend({
+export const quotationUpdateSchema = updateSchemaOf(quotationSchema).extend({
   status: z.enum(["DRAFT", "SENT", "ACCEPTED", "REJECTED", "EXPIRED", "CONVERTED"]).optional(),
 })
 
@@ -67,9 +68,9 @@ export const quotationFormSchema = z.object({
   projectId: z.string(),
   title: z.string().trim().min(1, "Give this quotation a title").max(255),
   currency: z.string().trim().length(3, "Use a 3-letter code"),
-  discountPercent: z.coerce.number().min(0, "Cannot be negative").max(100, "Max 100%"),
+  discountPercent: z.coerce.number<number>().min(0, "Cannot be negative").max(100, "Max 100%"),
   taxType: z.enum(["CGST_SGST", "IGST"]),
-  taxPercent: z.coerce.number().min(0, "Cannot be negative").max(100, "Max 100%"),
+  taxPercent: z.coerce.number<number>().min(0, "Cannot be negative").max(100, "Max 100%"),
   validUntil: z.string(),
   terms: z.string().max(5000),
   notes: z.string().max(5000),
@@ -77,9 +78,9 @@ export const quotationFormSchema = z.object({
     .array(
       z.object({
         description: z.string().trim().min(1, "Required").max(2000),
-        quantity: z.coerce.number().min(0, "Cannot be negative").max(1_000_000),
+        quantity: z.coerce.number<number>().min(0, "Cannot be negative").max(1_000_000),
         unit: z.string().max(50),
-        unitPrice: z.coerce.number().min(0, "Cannot be negative").max(100_000_000),
+        unitPrice: z.coerce.number<number>().min(0, "Cannot be negative").max(100_000_000),
       }),
     )
     .min(1, "Add at least one line item")

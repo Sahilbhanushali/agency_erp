@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { updateSchemaOf } from "@/lib/validation/partial"
 
 export const PERSONAL_TODO_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const
 
@@ -27,7 +28,7 @@ export const personalTodoSchema = z.object({
 })
 
 /** Partial edits, plus completion. userId is not a field here and never will be. */
-export const personalTodoUpdateSchema = personalTodoSchema.partial().extend({
+export const personalTodoUpdateSchema = updateSchemaOf(personalTodoSchema).extend({
   completed: z.boolean().optional(),
 })
 

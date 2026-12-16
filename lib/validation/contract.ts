@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { updateSchemaOf } from "@/lib/validation/partial"
 
 /** Blank strings from HTML inputs mean "not set", not "empty value". */
 const optionalText = z
@@ -40,6 +41,6 @@ export const contractSchema = z.object({
     .transform((v) => (v === "" ? undefined : v)),
 })
 
-export const contractUpdateSchema = contractSchema.partial()
+export const contractUpdateSchema = updateSchemaOf(contractSchema)
 
 export type ContractInput = z.infer<typeof contractSchema>

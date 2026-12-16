@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 const formSchema = z.object({
   preset: z.string(),
   host: z.string().trim().min(3, "Enter the SMTP server").regex(/^[a-z0-9.-]+$/i, "Server name only, e.g. smtp.hostinger.com"),
-  port: z.coerce.number({ invalid_type_error: "Enter a port" }).int().min(1).max(65535),
+  port: z.coerce.number<number>({ error: "Enter a port" }).int().min(1).max(65535),
   encryption: z.enum(["SSL", "TLS", "NONE"]),
   username: z.string().trim().email("Enter the full mailbox address, e.g. priya@yourdomain.com"),
   password: z.string().max(500).optional(),

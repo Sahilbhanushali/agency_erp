@@ -6,6 +6,7 @@ import { requireCan } from "@/lib/api-auth";
 import { paginated, parsePagination } from "@/lib/pagination";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { CLIENT_ENGAGEMENTS } from "@/lib/projects/types";
 import path from "path";
 import fs from "fs/promises";
 
@@ -39,6 +40,10 @@ export async function POST(request: NextRequest) {
     if (!name || !name.trim()) {
       return NextResponse.json({ error: "Client name is required" }, { status: 400 });
     }
+    const engagement = z.enum(CLIENT_ENGAGEMENTS).safeParse(formData.get("engagement") || "RETAINER");
+    if (!engagement.success) {
+      return NextResponse.json({ error: "Engagement must be Retainer or One-time project" }, { status: 422 });
+    }
 
     let avatarUrl: string | null = null;
     if (avatarFile && avatarFile.size > 0) {
@@ -64,6 +69,7 @@ export async function POST(request: NextRequest) {
         website: website?.trim() || null,
         industry: industry?.trim() || null,
         status: status || "ACTIVE",
+        engagement: engagement.data,
         address: address?.trim() || null,
         city: city?.trim() || null,
         state: state?.trim() || null,
@@ -114,6 +120,7 @@ const clientListQuery = z.object({
   search: z.string().trim().max(100).optional(),
   status: z.string().trim().max(30).optional(),
   projects: z.enum(["ALL", "WITH_PROJECTS", "NO_PROJECTS"]).optional(),
+  engagement: z.enum(["ALL", ...CLIENT_ENGAGEMENTS]).optional(),
   sort: z.enum(["NEWEST", "OLDEST", "NAME_ASC", "NAME_DESC"]).optional(),
 });
 
@@ -148,11 +155,12 @@ export async function GET(request: NextRequest) {
     const parsed = clientListQuery.safeParse({
       search: request.nextUrl.searchParams.get("search") ?? undefined,
       status: request.nextUrl.searchParams.get("status") ?? undefined,
+      engagement: request.nextUrl.searchParams.get("engagement") ?? undefined,
       projects: request.nextUrl.searchParams.get("projects") ?? undefined,
       sort: request.nextUrl.searchParams.get("sort") ?? undefined,
     });
     if (!parsed.success) return NextResponse.json({ error: "Invalid filters" }, { status: 422 });
-    const { search, status, projects, sort } = parsed.data;
+    const { search, status, projects, sort, engagement } = parsed.data;
 
     const where: Prisma.ClientWhereInput = {
       ...(search
@@ -166,6 +174,7 @@ export async function GET(request: NextRequest) {
           }
         : {}),
       ...(status && status !== "ALL" ? { status } : {}),
+      ...(engagement && engagement !== "ALL" ? { engagement } : {}),
       ...(projects === "WITH_PROJECTS" ? { projects: { some: { isActive: true } } } : {}),
       ...(projects === "NO_PROJECTS" ? { projects: { none: {} } } : {}),
     };

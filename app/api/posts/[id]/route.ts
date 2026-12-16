@@ -83,7 +83,7 @@ const updatePostSchema = z.object({
       return isNaN(parsed) ? undefined : parsed;
     })
   ]).optional(),
-  customData: z.record(z.any()).optional(),
+  customData: z.record(z.string(), z.any()).optional(),
   platforms: z.array(z.string()).optional(),
 }).transform((data) => {
   // Transform scheduledAt to proper ISO format if needed
@@ -423,8 +423,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     const validation = updatePostSchema.safeParse(body);
     if (!validation.success) {
-      console.log("Validation errors:", validation.error.errors); // Debug validation
-      return NextResponse.json({ error: "Invalid input", details: validation.error.errors }, { status: 400 });
+      console.log("Validation errors:", validation.error.issues); // Debug validation
+      return NextResponse.json({ error: "Invalid input", details: validation.error.issues }, { status: 400 });
     }
 
     const { platforms, requiresClientApproval, ...postData } = validation.data;

@@ -191,6 +191,18 @@ export const MODULES: PermissionModule[] = [
     ] },
   { key: "clients", label: "Clients", href: "/dashboard/clients", group: "Agency",
     actions: crud("View-clients", "Manage-clients") },
+  /**
+   * Influencer directory and collaborations. Phone and email are personal data, so
+   * seeing them is its own action ("reveal") rather than part of reading the list.
+   */
+  { key: "influencers", label: "Influencers", href: "/dashboard/influencers", group: "Agency",
+    actions: [
+      { action: "read", label: "Browse influencers", legacy: ["View-clients", "Manage-clients"] },
+      { action: "create", label: "Add & import", legacy: ["Manage-clients"] },
+      { action: "update", label: "Edit & manage collaborations", legacy: ["Manage-clients"] },
+      { action: "delete", label: "Delete", legacy: [] },
+      { action: "reveal", label: "See phone & email", legacy: ["Manage-clients"] },
+    ] },
   { key: "contracts", label: "Contracts & SOW", href: "/dashboard/contracts", group: "Agency",
     actions: crud("View-clients", "Manage-clients") },
   { key: "credentials", label: "Credentials", href: "/dashboard/credentials", group: "Agency",

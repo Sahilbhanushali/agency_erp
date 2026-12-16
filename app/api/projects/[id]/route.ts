@@ -1,4 +1,5 @@
 import { getServerSession } from "next-auth"
+import { budgetSchema, plansPosts, projectTypeSchema } from "@/lib/projects/types"
 import { emailNewProjectMembers } from "@/lib/projects/notify"
 import { CLIENT_SUMMARY_SELECT, PUBLIC_USER_SELECT } from "@/lib/users/public"
 import { authOptions } from "@/lib/auth"
@@ -158,8 +159,19 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     const isActive = isActiveRaw === "true"
     const postTypes = postTypesRaw ? JSON.parse(postTypesRaw) : null
     const assignedUserIds = assignedUserIdsRaw ? JSON.parse(assignedUserIdsRaw) : []
-    const month = monthRaw ? parseInt(monthRaw) : null
-    const year = yearRaw ? parseInt(yearRaw) : null
+    // Not sent (older clients): keep the project's type and budget.
+    const typeParsed = projectTypeSchema.safeParse(formData.get("type") || oldProject.type)
+    if (!typeParsed.success) return NextResponse.json({ error: "Unknown project type" }, { status: 422 })
+    const type = typeParsed.data
+    let budget: number | null | undefined = undefined
+    if (formData.has("budget")) {
+      const parsed = budgetSchema.safeParse(formData.get("budget"))
+      if (!parsed.success) return NextResponse.json({ error: "Enter the budget in rupees" }, { status: 422 })
+      budget = parsed.data
+    }
+    // Monthly strategy targets only exist for social-media projects.
+    const month = plansPosts(type) && monthRaw ? parseInt(monthRaw) : null
+    const year = plansPosts(type) && yearRaw ? parseInt(yearRaw) : null
 
     if (!name || !clientId || !startDate) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
@@ -201,7 +213,7 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
 
     // Handle strategy update for specific month/year if provided
     let strategyUpdate;
-    if (month && year) {
+    if (month && year && postTypes) {
       const totalPosts = Object.values(postTypes as Record<string, number>).reduce((a: number, b: any) => a + Number(b), 0);
       strategyUpdate = await prisma.projectStrategy.upsert({
         where: {
@@ -261,7 +273,10 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
         endDate: endDate ? new Date(endDate) : null,
         isActive,
         image: imageUrl,
-        postTypes: postTypes || {},
+        // A non-social project keeps whatever targets it had, in case it is switched back.
+        postTypes: plansPosts(type) ? (postTypes || {}) : (oldProject.postTypes ?? {}),
+        type,
+        ...(budget !== undefined ? { budget } : {}),
         assignedUsers: {
           disconnect: currentAssignedUserIds.map((id: any) => ({ id })), // Disconnect all existing users
           connect: assignedUserIds.map((id: any) => ({ id: parseInt(id) })), // Connect new users

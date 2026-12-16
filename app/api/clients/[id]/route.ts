@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CLIENT_ENGAGEMENTS } from "@/lib/projects/types";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -147,6 +148,14 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
 
     if (status) {
       dataToUpdate.status = status;
+    }
+    // Not sent by older forms: keep what the client had.
+    const engagementRaw = formData.get("engagement");
+    if (engagementRaw) {
+      if (!(CLIENT_ENGAGEMENTS as readonly string[]).includes(String(engagementRaw))) {
+        return NextResponse.json({ error: "Engagement must be Retainer or One-time project" }, { status: 422 });
+      }
+      dataToUpdate.engagement = engagementRaw;
     }
 
     if (avatarFile && avatarFile.size > 0) {

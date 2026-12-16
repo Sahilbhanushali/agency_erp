@@ -190,6 +190,8 @@ model User {
   postEventsActed    PostEvent[]            @relation("PostEventActor")
   emailTemplatesEdited EmailTemplate[]      @relation("EmailTemplateEditor")
   canvasShareLinks     CanvasShareLink[]    @relation("CanvasShareLinkCreator")
+  influencersCreated   Influencer[]         @relation("InfluencerCreator")
+  influencerCollabs    InfluencerCollaboration[] @relation("InfluencerCollabCreator")
   emailLogsActed       EmailLog[]           @relation("EmailLogActor")
   taskEventsAbout    TaskEvent[]            @relation("TaskEventSubject")
   createdContracts   Contract[]             @relation("CreatedContracts")
@@ -306,6 +308,8 @@ model Client {
   website    String?
   industry   String?
   status     String   @default("ACTIVE")
+  /// Retainer (ongoing monthly work) or a one-time job — website, logo, a single campaign.
+  engagement ClientEngagement @default(RETAINER)
   address    String?  @db.Text
   city       String?
   state      String?
@@ -330,6 +334,7 @@ model Client {
   expenses       Expense[]
   tasks          Task[]
   canvases       Canvas[]
+  influencerCollabs InfluencerCollaboration[]
 
   @@map("clients")
 }
@@ -374,6 +379,10 @@ model Project {
   isActive    Boolean   @default(true)
   image       String?
   postTypes   Json? // Add this field to store post type counts (e.g., { "REEL": 5, "POST": 3 })
+  /// What the work is. Only SOCIAL_MEDIA projects plan monthly posts; the rest are tracked through tasks.
+  type        ProjectType @default(SOCIAL_MEDIA)
+  /// Agreed price for a one-off job (retainers are billed through invoices/contracts).
+  budget      Decimal?  @db.Decimal(12, 2)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -398,7 +407,9 @@ model Project {
   expenses      Expense[]
   tasks         Task[]
   canvases      Canvas[]
+  influencerCollabs InfluencerCollaboration[]
 
+  @@index([type])
   @@map("projects")
 }
 
@@ -501,6 +512,7 @@ model Post {
   /// The approval discussion for this post (one per post, created on first open).
   discussion             Conversation?
   canvases               Canvas[]
+  influencerCollabs      InfluencerCollaboration[]
 
   @@index([status])
   @@index([projectId, status])
@@ -3820,4 +3832,105 @@ model CanvasShareLink {
 
   @@index([canvasId])
   @@map("canvas_share_links")
+}
+
+/// Where outreach to an influencer stands.
+enum InfluencerStatus {
+  NOT_APPROACHED
+  CONTACTED
+  NO_RESPONSE
+  IN_TALKS
+  ONBOARDED
+  NOT_SUITABLE
+}
+
+/// Whether an influencer suits real-estate reels (the agency's main shortlist question).
+enum InfluencerFit {
+  YES
+  MAYBE
+  NO
+}
+
+enum InfluencerCollabStatus {
+  PROPOSED
+  CONFIRMED
+  CONTENT_RECEIVED
+  PUBLISHED
+  PAID
+  CANCELLED
+}
+
+/// An influencer the agency can work with. Phone and email are personal data: the API
+/// returns them only to people holding influencers:reveal.
+model Influencer {
+  id            String           @id @default(cuid())
+  name          String           @db.VarChar(160)
+  /// Instagram username, lower-case, no "@". The de-duplication key for imports.
+  handle        String?          @unique @db.VarChar(60)
+  instagramUrl  String?          @db.VarChar(500)
+  followers     Int?
+  phone         String?          @db.VarChar(40)
+  email         String?          @db.VarChar(191)
+  location      String?          @db.VarChar(120)
+  /// Content categories, "Beauty | Lifestyle".
+  niches        String?          @db.VarChar(300)
+  realEstateFit InfluencerFit?
+  status        InfluencerStatus @default(NOT_APPROACHED)
+  /// What they charge, as they put it ("12K for a full day").
+  rateNote      String?          @db.VarChar(300)
+  notes         String?          @db.Text
+  createdById   Int?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  createdBy      User?                     @relation("InfluencerCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  collaborations InfluencerCollaboration[]
+
+  @@index([status])
+  @@index([followers])
+  @@index([name])
+  @@map("influencers")
+}
+
+/// One piece of work with an influencer, for a client's campaign (project) and post.
+model InfluencerCollaboration {
+  id           String                 @id @default(cuid())
+  influencerId String
+  title        String                 @db.VarChar(200)
+  status       InfluencerCollabStatus @default(PROPOSED)
+  fee          Decimal?               @db.Decimal(12, 2)
+  deliverables String?                @db.Text
+  dueDate      DateTime?
+  notes        String?                @db.Text
+  clientId     String?
+  projectId    String?
+  postId       String?
+  createdById  Int?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  influencer Influencer @relation(fields: [influencerId], references: [id], onDelete: Cascade)
+  client     Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project    Project?   @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  post       Post?      @relation(fields: [postId], references: [id], onDelete: SetNull)
+  createdBy  User?      @relation("InfluencerCollabCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([influencerId])
+  @@index([projectId])
+  @@index([clientId])
+  @@map("influencer_collaborations")
+}
+
+enum ClientEngagement {
+  RETAINER
+  ONE_TIME
+}
+
+enum ProjectType {
+  SOCIAL_MEDIA
+  WEBSITE
+  BRANDING
+  PERFORMANCE_MARKETING
+  VIDEO_PRODUCTION
+  OTHER
 }

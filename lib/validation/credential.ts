@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { updateSchemaOf } from "@/lib/validation/partial"
 
 const optionalText = z
   .string()
@@ -41,8 +42,7 @@ export const credentialSchema = z.object({
 })
 
 /** On update the password is optional — omitting it leaves the stored one alone. */
-export const credentialUpdateSchema = credentialSchema
-  .partial()
+export const credentialUpdateSchema = updateSchemaOf(credentialSchema)
   .extend({ password: z.string().min(1).max(1000).optional() })
 
 export type CredentialInput = z.infer<typeof credentialSchema>
