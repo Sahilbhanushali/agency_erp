@@ -2,6 +2,7 @@
 "use client";
 
 import { useSession } from "next-auth/react";
+import { plansPosts, PROJECT_TYPE_LABEL, type ProjectType } from "@/lib/projects/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter } from "next/navigation";
 import useSWR, { mutate } from "swr";
@@ -51,6 +52,7 @@ interface Project {
   endDate?: string | null;
   isActive: boolean;
   postTypes: PostTypeCount;
+  type?: string | null;
   client: { id: string; name: string; company: string } | null;
   manager: { name: string } | null;
   posts: PostItem[];
@@ -575,6 +577,9 @@ export default function ProjectsPage() {
                 }) || [];
                 const isFiltered = yearFilter !== "all" || monthFilter !== "all";
                 const timingPosts = isFiltered ? monthPosts : (project.posts || []);
+                // Websites, logos and ad jobs have no post targets: show "—" rather than zeros.
+                const social = plansPosts(project.type);
+                const count = (n: number) => (social ? n : "—");
 
                 return (
                   <TableRow key={project.id}>
@@ -585,7 +590,7 @@ export default function ProjectsPage() {
                           <img
                             src={getMediaUrl(project.image)}
                             alt={project.name || "Project"}
-                            className="size-9 shrink-0 cursor-pointer rounded-md border border-border object-cover transition-opacity hover:opacity-80"
+                            className="size-9 shrink-0 cursor-pointer rounded-md border border-border bg-muted/40 object-contain p-0.5 transition-opacity hover:opacity-80"
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedLogo({
@@ -603,14 +608,18 @@ export default function ProjectsPage() {
                         )}
                         <div className="flex flex-col min-w-0 items-start justify-center gap-0.5">
                           <Link
-                            href={`/dashboard/projects/posts?projectId=${project.id}`}
+                            href={social ? `/dashboard/projects/posts?projectId=${project.id}` : `/dashboard/projects/${project.id}`}
                           className="block max-w-[220px] truncate text-sm font-medium leading-snug text-foreground hover:text-primary hover:underline"
                             onClick={() => console.log("Navigating to PostsPage with projectId:", project.id)}
                             title={project.name || "Unnamed Project"}
                           >
                             {project.name || "Unnamed Project"}
                           </Link>
-                          <ProjectTimingBadge posts={timingPosts as any} />
+                          {social ? (
+                            <ProjectTimingBadge posts={timingPosts as any} />
+                          ) : (
+                            <Badge variant="info" className="text-xs">{PROJECT_TYPE_LABEL[project.type as ProjectType] ?? "Other"}</Badge>
+                          )}
                         </div>
                       </div>
                     </TableCell>
@@ -619,32 +628,32 @@ export default function ProjectsPage() {
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant="outline" title="Target Posts">
-                        {calculateTotalPosts(project.postTypes)}
+                        {count(calculateTotalPosts(project.postTypes))}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant="secondary" className="font-semibold" title="Posts Created">
-                        {metrics.created}
+                        {count(metrics.created)}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant="outline" className="border-info/20 bg-info/10 font-medium text-info" title="Design Uploaded">
-                        {metrics.designUploaded}
+                        {count(metrics.designUploaded)}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant="outline" className="border-primary/20 bg-primary/10 font-medium text-primary" title="Client Approve (CA)">
-                        {metrics.clientApproved}
+                        {count(metrics.clientApproved)}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant="outline" className="border-warning/20 bg-warning/10 font-medium text-warning" title="Scheduled">
-                        {metrics.scheduled}
+                        {count(metrics.scheduled)}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-center">
                       <Badge variant="outline" className="border-success/20 bg-success/10 font-medium text-success" title="Posted">
-                        {metrics.posted}
+                        {count(metrics.posted)}
                       </Badge>
                     </TableCell>
                   <TableCell className="text-right">

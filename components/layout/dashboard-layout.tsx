@@ -7,7 +7,7 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { signOut, useSession } from "next-auth/react"
 import { useTheme } from "next-themes"
-import {
+import { Megaphone,
   Building2,
   Calendar,
   CheckCircle,
@@ -107,6 +107,7 @@ const navigation: NavigationItem[] = [
   { name: "Social Insights", href: "/dashboard/social/insights", module: "social_accounts", icon: TrendingUp },
   { name: "Leads Pipeline", href: "/dashboard/leads", module: "leads", icon: Target, allowedRoles: ["ADMIN", "MANAGER", "TEAM_LEAD"] },
   { name: "Clients", href: "/dashboard/clients", module: "clients", icon: Users, permissions: ["Manage-clients", "View-clients"] },
+  { name: "Influencers", href: "/dashboard/influencers", module: "influencers", icon: Megaphone },
   { name: "Contracts & SOW", href: "/dashboard/contracts", module: "contracts", icon: FileSignature, permissions: ["Manage-clients", "View-clients"] },
   { name: "Expenses & Margins", href: "/dashboard/expenses", module: "expenses", icon: Receipt, allowedRoles: ["ADMIN", "MANAGER", "TEAM_LEAD"] },
   { name: "Companies", href: "/dashboard/companies", module: "companies", icon: Building2, permissions: ["Manage-companies", "View-companies"] },
@@ -125,7 +126,7 @@ const navigation: NavigationItem[] = [
 const navigationGroups = [
   { label: "Overview", names: ["Dashboard"] },
   { label: "Delivery", names: ["My Tasks", "My Day", "Chat", "Projects", "Canvas & Mood Boards", "Calendar", "Pending Approvals", "Team Performance", "Social Accounts", "Social Insights"] },
-  { label: "Agency", names: ["Leads Pipeline", "Clients", "Contracts & SOW", "Expenses & Margins", "Companies", "Quotations", "Invoices", "User Management", "Document Verification", "Recruitment & HRMS", "Attendance & Leaves", "Payroll", "Utilities", "Credentials"] },
+  { label: "Agency", names: ["Leads Pipeline", "Clients", "Influencers", "Contracts & SOW", "Expenses & Margins", "Companies", "Quotations", "Invoices", "User Management", "Document Verification", "Recruitment & HRMS", "Attendance & Leaves", "Payroll", "Utilities", "Credentials"] },
   { label: "Preferences", names: ["Settings"] },
 ]
 

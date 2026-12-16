@@ -38,12 +38,12 @@ export async function requireReportAccess(opts: { export?: boolean; configure?: 
   }
 }
 
-const csv = <T extends z.ZodTypeAny>(item: T) =>
-  z
-    .string()
-    .optional()
-    .transform((v) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []))
-    .pipe(z.array(item).max(200))
+/** "a, b,c" → validated list; missing or empty → []. */
+const csv = <T extends z.ZodType>(item: T) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []),
+    z.array(item).max(200),
+  )
 
 export const filterSchema = z.object({
   period: z.enum(PERIOD_PRESETS).optional(),

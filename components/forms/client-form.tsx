@@ -48,6 +48,7 @@ export interface ClientData {
   website?: string | null;
   industry?: string | null;
   status?: string;
+  engagement?: string | null;
   address?: string | null;
   city?: string | null;
   state?: string | null;
@@ -91,6 +92,7 @@ export function ClientForm({ client }: ClientFormProps) {
     website: client?.website || "",
     industry: client?.industry || "Technology & SaaS",
     status: client?.status || "ACTIVE",
+    engagement: client?.engagement || "RETAINER",
     address: client?.address || "",
     city: client?.city || "",
     state: client?.state || "",
@@ -180,6 +182,7 @@ export function ClientForm({ client }: ClientFormProps) {
     form.append("website", formData.website.trim());
     form.append("industry", formData.industry.trim());
     form.append("status", formData.status);
+    form.append("engagement", formData.engagement);
     form.append("address", formData.address.trim());
     form.append("city", formData.city.trim());
     form.append("state", formData.state.trim());
@@ -391,6 +394,34 @@ export function ClientForm({ client }: ClientFormProps) {
                   </Select>
                 </div>
               </div>
+
+              {/* Engagement: an ongoing retainer, or a single job like a website or logo */}
+              <fieldset className="space-y-1.5">
+                <legend className="text-xs font-medium">How are they working with us?</legend>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Engagement">
+                  {([
+                    ["RETAINER", "Retainer", "Ongoing monthly work — social media, content, ads."],
+                    ["ONE_TIME", "One-time project", "A single job — a website, logo, shoot or ad campaign."],
+                  ] as const).map(([value, label, hint]) => {
+                    const active = formData.engagement === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setFormData({ ...formData, engagement: value })}
+                        className={`min-h-11 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          active ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border/70 hover:bg-muted/50"
+                        }`}
+                      >
+                        <span className="block text-xs font-semibold">{label}</span>
+                        <span className="block text-xs text-muted-foreground">{hint}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
 
               {/* Website */}
               <div className="space-y-1.5">

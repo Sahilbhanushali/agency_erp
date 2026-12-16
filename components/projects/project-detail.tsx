@@ -30,6 +30,7 @@ import {
   badgeVariant, HEALTH_TONE, PRIORITY_TONE, STAGE_TONE, TASK_STATUS_LABEL, TASK_STATUS_TONE, toneClasses, toneFill,
 } from "@/lib/ui/status-tone"
 import type { Task } from "@/types/task"
+import { plansPosts, PROJECT_TYPE_LABEL, type ProjectType } from "@/lib/projects/types"
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- payloads from the project APIs */
 
@@ -68,6 +69,8 @@ export default function ProjectDetail({ id }: { id: string }) {
   }
   const { data, error, mutate } = useSWR(`/api/projects/${id}/overview`, fetcher)
   useBreadcrumbTitle(id, data?.project?.name)
+  // Set by the header's "New task" button on non-social projects; the Tasks tab opens its form.
+  const [newTaskRequested, setNewTaskRequested] = useState(false)
 
   if (error && !data) {
     return (
@@ -87,22 +90,20 @@ export default function ProjectDetail({ id }: { id: string }) {
     )
   }
   const p = data.project
+  const social = plansPosts(p.type)
+  // A website or logo job has no posts; keep the tab only if some were added anyway.
+  const tabs = TABS.filter(([key]) => key !== "posts" || social || data.posts.total > 0)
   return (
     <div className="space-y-5">
       <BackLink />
       <header className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-2xs">
-        <div className="relative h-28 bg-gradient-to-br from-primary/20 via-primary/5 to-muted sm:h-36">
-          {p.image && (
-            // eslint-disable-next-line @next/next/no-img-element -- uploaded cover
-            <img src={getMediaUrl(p.image)} alt="" className="absolute inset-0 h-full w-full object-cover" />
-          )}
-        </div>
-        <div className="flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
-          <div className="flex min-w-0 items-end gap-3">
-            <span className="-mt-12 grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl border-4 border-card bg-muted shadow-sm sm:-mt-14 sm:size-20">
-              {p.clientLogo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- client logo
-                <img src={getMediaUrl(p.clientLogo)} alt="" className="h-full w-full object-contain" />
+        {/* The project image is usually a logo: shown whole in the tile, never cropped into a banner. */}
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-border/70 bg-muted/40 p-1.5 sm:size-16">
+              {p.image || p.clientLogo ? (
+                // eslint-disable-next-line @next/next/no-img-element -- uploaded project image or client logo
+                <img src={getMediaUrl((p.image || p.clientLogo)!)} alt="" className="h-full w-full object-contain" />
               ) : (
                 <FolderKanban className="size-7 text-muted-foreground" aria-hidden="true" />
               )}
@@ -111,6 +112,7 @@ export default function ProjectDetail({ id }: { id: string }) {
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl">{p.name}</h1>
                 <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium", toneClasses[HEALTH_TONE[data.health]])}>{HEALTH_LABEL[data.health]}</span>
+                <Badge variant="outline">{PROJECT_TYPE_LABEL[(p.type ?? "SOCIAL_MEDIA") as ProjectType]}</Badge>
               </div>
               <p className="text-sm text-muted-foreground">
                 {p.clientName ?? "No client"} · {fmtDate(p.startDate)} – {p.endDate ? fmtDate(p.endDate) : "no end date"}
@@ -128,17 +130,25 @@ export default function ProjectDetail({ id }: { id: string }) {
                 <Link href={`/dashboard/projects/${id}/edit`}><Edit aria-hidden="true" /> Edit project</Link>
               </Button>
             )}
-            {data.can.createPost && (
-              <Button asChild size="sm">
-                <Link href={`/dashboard/projects/posts/new?projectId=${id}`}><Plus aria-hidden="true" /> New post</Link>
-              </Button>
+            {social ? (
+              data.can.createPost && (
+                <Button asChild size="sm">
+                  <Link href={`/dashboard/projects/posts/new?projectId=${id}`}><Plus aria-hidden="true" /> New post</Link>
+                </Button>
+              )
+            ) : (
+              data.can.createTask && (
+                <Button size="sm" onClick={() => { setNewTaskRequested(true); setTab("tasks") }}>
+                  <Plus aria-hidden="true" /> New task
+                </Button>
+              )
             )}
           </div>
         </div>
       </header>
 
       <nav role="tablist" aria-label="Project sections" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-        {TABS.map(([key, label]) => (
+        {tabs.map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -159,7 +169,15 @@ export default function ProjectDetail({ id }: { id: string }) {
       </nav>
 
       {tab === "overview" && <Overview data={data} go={setTab} />}
-      {tab === "tasks" && <TasksTab projectId={id} canCreate={data.can.createTask} onChange={() => mutate()} />}
+      {tab === "tasks" && (
+        <TasksTab
+          projectId={id}
+          canCreate={data.can.createTask}
+          onChange={() => mutate()}
+          openNew={newTaskRequested}
+          onOpenedNew={() => setNewTaskRequested(false)}
+        />
+      )}
       {tab === "posts" && <PostsTab projectId={id} canCreate={data.can.createPost} />}
       {tab === "team" && <TeamTab team={data.team} canEdit={data.can.edit} projectId={id} />}
       {tab === "activity" && <ActivityTab projectId={id} />}
@@ -212,6 +230,7 @@ function Stat({ label, value, tone, onClick }: { label: string; value: number; t
 
 function Overview({ data, go }: { data: any; go: (t: Tab) => void }) {
   const p = data.project, t = data.tasks
+  const showPosts = plansPosts(p.type) || data.posts.total > 0
   const stages = data.posts.stages.filter((s: any) => s.stage !== "CANCELLED" && (s.count > 0 || ["DRAFT", "PENDING_APPROVAL", "SCHEDULED", "PUBLISHED"].includes(s.stage)))
   return (
     <div className="grid gap-4 lg:grid-cols-3 [&>*]:min-w-0">
@@ -227,7 +246,9 @@ function Overview({ data, go }: { data: any; go: (t: Tab) => void }) {
               Progress
               <span className="text-2xl font-semibold tabular-nums">{data.progress === null ? "—" : `${data.progress}%`}</span>
             </CardTitle>
-            <CardDescription className="text-xs">Completed tasks plus published posts, out of all tasks and posts (cancelled excluded).</CardDescription>
+            <CardDescription className="text-xs">
+              {showPosts ? "Completed tasks plus published posts, out of all tasks and posts (cancelled excluded)." : "Completed tasks out of all tasks (cancelled excluded)."}
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
@@ -243,12 +264,12 @@ function Overview({ data, go }: { data: any; go: (t: Tab) => void }) {
                 <Stat label="Overdue" value={t.overdue} tone="danger" onClick={() => go("tasks")} />
               </div>
             </div>
-            <div>
+            {showPosts && <div>
               <h3 className="mb-2 text-xs font-semibold text-muted-foreground">Posts · {data.posts.total}</h3>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {stages.map((s: any) => <Stat key={s.stage} label={s.label} value={s.count} tone={STAGE_TONE[s.stage]} onClick={() => go("posts")} />)}
               </div>
-            </div>
+            </div>}
           </CardContent>
         </Card>
 
@@ -311,6 +332,14 @@ function Overview({ data, go }: { data: any; go: (t: Tab) => void }) {
                 {p.client?.email && <a href={`mailto:${p.client.email}`} className="flex items-center gap-1 truncate text-xs text-muted-foreground hover:text-foreground"><Mail className="size-3" aria-hidden="true" />{p.client.email}</a>}
                 {p.client?.phone && <a href={`tel:${p.client.phone}`} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><Phone className="size-3" aria-hidden="true" />{p.client.phone}</a>}
               </dd>
+              <dt className="text-muted-foreground">Type</dt>
+              <dd>{PROJECT_TYPE_LABEL[(p.type ?? "SOCIAL_MEDIA") as ProjectType]}</dd>
+              {p.budget && (
+                <>
+                  <dt className="text-muted-foreground">Agreed price</dt>
+                  <dd className="tabular-nums">{new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(p.budget))}</dd>
+                </>
+              )}
               <dt className="text-muted-foreground">Manager</dt>
               <dd>{p.manager?.name ?? <span className="text-muted-foreground">Not set</span>}</dd>
               <dt className="text-muted-foreground">Starts</dt>
@@ -377,7 +406,9 @@ function useDebounced<T>(value: T, ms = 300) {
   return v
 }
 
-function TasksTab({ projectId, canCreate, onChange }: { projectId: string; canCreate: boolean; onChange: () => void }) {
+function TasksTab({
+  projectId, canCreate, onChange, openNew = false, onOpenedNew,
+}: { projectId: string; canCreate: boolean; onChange: () => void; openNew?: boolean; onOpenedNew?: () => void }) {
   const [search, setSearch] = useState("")
   const q = useDebounced(search)
   const [status, setStatus] = useState("ALL")
@@ -387,6 +418,12 @@ function TasksTab({ projectId, canCreate, onChange }: { projectId: string; canCr
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [formOpen, setFormOpen] = useState(false)
+  useEffect(() => {
+    if (openNew && canCreate) {
+      setFormOpen(true)
+      onOpenedNew?.()
+    }
+  }, [openNew, canCreate, onOpenedNew])
   const [viewing, setViewing] = useState<Task | null>(null)
   useEffect(() => setPage(1), [q, status, priority, sort, dir, pageSize])
   const qs = new URLSearchParams({ projectId, page: String(page), limit: String(pageSize), sort, dir })

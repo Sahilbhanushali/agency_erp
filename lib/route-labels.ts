@@ -15,6 +15,7 @@ const breadcrumbCache: Record<string, string> = {
   users: "Team & HR",
   documents: "Document Verification",
   clients: "Clients",
+  influencers: "Influencers",
   calendar: "Calendar",
   festivals: "Festival Posts",
   reports: "Reports & Analytics",
@@ -79,6 +80,8 @@ export function getBreadcrumbTitle(segment: string, parentSegment?: string): str
         return "Company Details";
       case "canvas":
         return "Board";
+      case "influencers":
+        return "Influencer";
       case "users":
         return "Employee Details";
       default:

@@ -465,7 +465,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   const parsed = postStatusSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid request body", details: parsed.error.errors }, { status: 400 });
+    return NextResponse.json({ error: "Invalid request body", details: parsed.error.issues }, { status: 400 });
   }
   const action = LEGACY_STATUS_ACTION[parsed.data.status];
   if (!action) {

@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 
-const n = z.coerce.number({ invalid_type_error: "Enter a number" })
+const n = z.coerce.number<number>({ error: "Enter a number" })
 const schema = z
   .object({
     completion: n.min(0).max(100), onTime: n.min(0).max(100), quality: n.min(0).max(100), priority: n.min(0).max(100), workload: n.min(0).max(100),

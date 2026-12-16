@@ -38,6 +38,7 @@ interface Client {
   company?: string | null;
   industry?: string | null;
   status?: string;
+  engagement?: string | null;
   avatar?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -70,6 +71,7 @@ export default function ClientsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [projectFilter, setProjectFilter] = useState("ALL");
+  const [engagementFilter, setEngagementFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("NEWEST");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -107,6 +109,7 @@ export default function ClientsPage() {
     pageSize: String(pageSize),
     status: statusFilter,
     projects: projectFilter,
+    engagement: engagementFilter,
     sort: sortBy,
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
   }).toString();
@@ -316,6 +319,18 @@ export default function ClientsPage() {
               </SelectContent>
             </Select>
 
+            {/* Engagement Filter */}
+            <Select value={engagementFilter} onValueChange={(v) => { setEngagementFilter(v); setPage(1); }}>
+              <SelectTrigger aria-label="Engagement" className="h-9 w-[150px] bg-background text-xs">
+                <SelectValue placeholder="Engagement" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL" className="text-xs">Retainer & one-time</SelectItem>
+                <SelectItem value="RETAINER" className="text-xs">Retainer</SelectItem>
+                <SelectItem value="ONE_TIME" className="text-xs">One-time project</SelectItem>
+              </SelectContent>
+            </Select>
+
             {/* Sort Filter */}
             <Select value={sortBy} onValueChange={(v) => { setSortBy(v); setPage(1); }}>
               <SelectTrigger aria-label="Sort" className="h-9 w-[140px] bg-background text-xs">
@@ -329,7 +344,7 @@ export default function ClientsPage() {
               </SelectContent>
             </Select>
 
-            {(searchTerm || statusFilter !== "ALL" || projectFilter !== "ALL" || sortBy !== "NEWEST") && (
+            {(searchTerm || statusFilter !== "ALL" || projectFilter !== "ALL" || engagementFilter !== "ALL" || sortBy !== "NEWEST") && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -337,6 +352,7 @@ export default function ClientsPage() {
                   setSearchTerm("");
                   setStatusFilter("ALL");
                   setProjectFilter("ALL");
+                  setEngagementFilter("ALL");
                   setSortBy("NEWEST");
                   setPage(1);
                 }}
@@ -422,6 +438,11 @@ export default function ClientsPage() {
                           {client.industry && (
                             <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
                               {client.industry}
+                            </span>
+                          )}
+                          {client.engagement === "ONE_TIME" && (
+                            <span className="text-xs text-blue-700 bg-blue-500/10 px-1.5 py-0.5 rounded font-medium dark:text-blue-400">
+                              One-time
                             </span>
                           )}
                           {client.status && client.status !== "ACTIVE" && (

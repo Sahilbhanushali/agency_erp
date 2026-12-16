@@ -145,14 +145,14 @@ export const geometrySchema = z.object({
 export const createElementSchema = z
   .object({
     type: z.enum(ELEMENT_TYPES),
-    data: z.record(z.unknown()),
+    data: z.record(z.string(), z.unknown()),
   })
   .merge(geometrySchema.partial())
   .strict()
 
 export const updateElementSchema = geometrySchema
   .partial()
-  .extend({ data: z.record(z.unknown()).optional() })
+  .extend({ data: z.record(z.string(), z.unknown()).optional() })
   .strict()
 
 export const batchGeometrySchema = z.object({

@@ -10,6 +10,7 @@ import fs from "fs/promises";
 import path from "path";
 import { can, requireCan } from "@/lib/api-auth";
 import { clientIp } from "@/lib/rate-limit"
+import { budgetSchema, plansPosts, projectTypeSchema } from "@/lib/projects/types"
 
 export const dynamic = "force-dynamic";
 
@@ -126,6 +127,7 @@ export async function GET(request: NextRequest) {
         isActive: true,
         image: true,
         postTypes: true,
+        type: true,
         client: {
           select: { name: true, id: true, company: true },
         },
@@ -190,7 +192,13 @@ export async function POST(request: NextRequest) {
     const imageFile = formData.get("image") as File | null;
 
     const assignedUserIds: string[] = assignedUserIdsRaw ? JSON.parse(assignedUserIdsRaw) : [];
-    const postTypes: Record<string, number> = postTypesRaw ? JSON.parse(postTypesRaw) : {};
+    const typeParsed = projectTypeSchema.safeParse(formData.get("type") || "SOCIAL_MEDIA");
+    const budgetParsed = budgetSchema.safeParse(formData.get("budget") ?? null);
+    if (!typeParsed.success) return NextResponse.json({ error: "Unknown project type" }, { status: 422 });
+    if (!budgetParsed.success) return NextResponse.json({ error: "Enter the budget in rupees" }, { status: 422 });
+    const type = typeParsed.data;
+    // Only social-media projects plan posts; a website or logo job has no monthly targets.
+    const postTypes: Record<string, number> = plansPosts(type) && postTypesRaw ? JSON.parse(postTypesRaw) : {};
 
     if (!name || !name.trim() || !clientId || !startDate) {
       return NextResponse.json({ error: "Name, client, and start date are required" }, { status: 400 });
@@ -263,6 +271,8 @@ export async function POST(request: NextRequest) {
         isActive: true,
         image: imageUrl,
         postTypes: postTypes || {},
+        type,
+        budget: budgetParsed.data,
         assignedUsers: {
           connect: allAssignedUserIds.map((id) => ({ id })),
         },
@@ -276,11 +286,12 @@ export async function POST(request: NextRequest) {
     // Calculate total posts for one month
     const total = Object.values(postTypes || {}).reduce((a: number, b: any) => a + Number(b), 0);
 
-    const strategiesData = generateStrategiesData(new Date(startDate), postTypes || {}, project.id);
-
-    await prisma.projectStrategy.createMany({
-      data: strategiesData,
-    });
+    const strategiesData = plansPosts(type) ? generateStrategiesData(new Date(startDate), postTypes || {}, project.id) : [];
+    if (strategiesData.length) {
+      await prisma.projectStrategy.createMany({
+        data: strategiesData,
+      });
+    }
 
     // Log user activity for project creation
     await prisma.userActivity.create({

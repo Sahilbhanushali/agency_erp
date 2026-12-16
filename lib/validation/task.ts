@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { updateSchemaOf } from "@/lib/validation/partial"
 
 export const TASK_STATUSES = ["TODO", "IN_PROGRESS", "BLOCKED", "DONE", "CANCELLED"] as const
 export const TASK_PRIORITIES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const
@@ -41,7 +42,7 @@ export const taskSchema = z.object({
   blockerCategory: z.string().trim().optional().nullable(),
 })
 
-export const taskUpdateSchema = taskSchema.partial()
+export const taskUpdateSchema = updateSchemaOf(taskSchema)
 
 /** What an assignee may change on their own task without Manage-tasks. */
 export const taskSelfUpdateSchema = z.object({

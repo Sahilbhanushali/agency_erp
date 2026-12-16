@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { lineItemSchema } from "@/lib/validation/quotation"
+import { updateSchemaOf } from "@/lib/validation/partial"
 
 /** Invoices bill the same lines a quotation quotes, so the line rules are shared. */
 export { lineItemSchema }
@@ -47,7 +48,7 @@ export const invoiceSchema = z.object({
  * PAID and PARTIAL are absent on purpose: those are derived from payments, so letting
  * them be set by hand would let the status disagree with the money received.
  */
-export const invoiceUpdateSchema = invoiceSchema.partial().extend({
+export const invoiceUpdateSchema = updateSchemaOf(invoiceSchema).extend({
   status: z.enum(["DRAFT", "SENT", "OVERDUE", "CANCELLED"]).optional(),
 })
 
@@ -74,9 +75,9 @@ export const invoiceFormSchema = z.object({
   projectId: z.string(),
   title: z.string().trim().min(1, "Give this invoice a title").max(255),
   currency: z.string().trim().length(3, "Use a 3-letter code"),
-  discountPercent: z.coerce.number().min(0, "Cannot be negative").max(100, "Max 100%"),
+  discountPercent: z.coerce.number<number>().min(0, "Cannot be negative").max(100, "Max 100%"),
   taxType: z.enum(["CGST_SGST", "IGST"]),
-  taxPercent: z.coerce.number().min(0, "Cannot be negative").max(100, "Max 100%"),
+  taxPercent: z.coerce.number<number>().min(0, "Cannot be negative").max(100, "Max 100%"),
   issueDate: z.string(),
   dueDate: z.string(),
   terms: z.string().max(5000),
@@ -85,9 +86,9 @@ export const invoiceFormSchema = z.object({
     .array(
       z.object({
         description: z.string().trim().min(1, "Required").max(2000),
-        quantity: z.coerce.number().min(0, "Cannot be negative").max(1_000_000),
+        quantity: z.coerce.number<number>().min(0, "Cannot be negative").max(1_000_000),
         unit: z.string().max(50),
-        unitPrice: z.coerce.number().min(0, "Cannot be negative").max(100_000_000),
+        unitPrice: z.coerce.number<number>().min(0, "Cannot be negative").max(100_000_000),
       }),
     )
     .min(1, "Add at least one line item")

@@ -36,6 +36,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { PROJECT_TYPES, PROJECT_TYPE_HINT, PROJECT_TYPE_LABEL, plansPosts, type ProjectType } from "@/lib/projects/types";
 
 interface Client {
   id: string;
@@ -95,6 +96,8 @@ interface Project {
   isActive: boolean;
   image?: string | null;
   postTypes: PostTypeCount | null;
+  type?: string | null;
+  budget?: string | number | null;
   assignedUsers?: { id: string; name?: string; role?: { name: string } | null }[];
   strategies?: Strategy[];
 }
@@ -323,7 +326,10 @@ export default function ProjectForm({
     endDate: project?.endDate ? new Date(project.endDate).toISOString().split("T")[0] : "",
     isActive: project?.isActive ?? true,
     postTypes: initialPostTypes() as PostTypeCount,
+    type: ((project?.type as ProjectType | undefined) ?? "SOCIAL_MEDIA") as ProjectType,
+    budget: project?.budget != null ? String(Number(project.budget)) : "",
   });
+  const socialProject = plansPosts(formData.type);
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(project?.image || null);
@@ -505,7 +511,10 @@ export default function ProjectForm({
     if (formData.endDate && new Date(formData.endDate) < new Date(formData.startDate)) {
       return "End date cannot be earlier than start date.";
     }
-    if (isEditing && (!selectedMonth || !selectedYear)) {
+    if (formData.budget && (!Number.isFinite(Number(formData.budget)) || Number(formData.budget) < 0)) {
+      return "Enter the budget as an amount in rupees.";
+    }
+    if (socialProject && isEditing && (!selectedMonth || !selectedYear)) {
       return "Please select a month and year for the strategy.";
     }
     if (!formData.designerHeadId) {
@@ -520,6 +529,9 @@ export default function ProjectForm({
      * never be satisfied — the form refused every project no matter who was picked.
      * The API already accepts an empty team, so nothing downstream depends on this.
      */
+
+    // Websites, logos and ad campaigns are tracked through tasks — no monthly post targets.
+    if (!socialProject) return null;
 
     const hasTarget = Object.values(formData.postTypes).some(val => {
       const num = Number(val);
@@ -580,9 +592,11 @@ export default function ProjectForm({
         bodyFormData.append("startDate", formData.startDate);
         bodyFormData.append("endDate", formData.endDate || "");
         bodyFormData.append("isActive", String(formData.isActive));
+        bodyFormData.append("type", formData.type);
+        bodyFormData.append("budget", formData.budget.trim());
         bodyFormData.append("postTypes", JSON.stringify(parsedPostTypes));
         bodyFormData.append("assignedUserIds", JSON.stringify(uniqueAssignedUserIds));
-        if (isEditing) {
+        if (isEditing && socialProject) {
           bodyFormData.append("month", selectedMonth);
           bodyFormData.append("year", selectedYear);
         }
@@ -666,7 +680,7 @@ export default function ProjectForm({
           <div>
             <CardTitle>{isEditing ? "Edit Project Campaign" : "Create New Project"}</CardTitle>
             <CardDescription className="text-xs">
-              {isEditing ? "Update project goals, team assignments, and monthly strategy targets." : "Set up a new client campaign with assigned designers and content targets."}
+              {isEditing ? "Update the project, its team and — for social media — monthly targets." : "Pick the type of work, the client and the team."}
             </CardDescription>
           </div>
         </div>
@@ -675,7 +689,32 @@ export default function ProjectForm({
       <CardContent className="pt-6">
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Strategy Month/Year Selection (editing) */}
-          {isEditing && (
+          {/* What kind of work this is: decides whether it plans monthly posts. */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Type of work</legend>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="Type of work">
+              {PROJECT_TYPES.map((t) => {
+                const active = formData.type === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setFormData((prev) => ({ ...prev, type: t }))}
+                    className={`min-h-11 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      active ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border/70 hover:bg-muted/50"
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold">{PROJECT_TYPE_LABEL[t]}</span>
+                    <span className="block text-xs text-muted-foreground">{PROJECT_TYPE_HINT[t]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {isEditing && socialProject && (
             <div className="space-y-3 p-3.5 rounded-xl border border-border/60 bg-muted/20">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 <Calendar className="size-3.5 text-primary" />
@@ -721,7 +760,7 @@ export default function ProjectForm({
                   name="name"
                   value={formData.name}
                   onChange={handleInputChange}
-                  placeholder="e.g. Q4 Brand Refresh Campaign"
+                  placeholder={socialProject ? "e.g. Q4 Brand Refresh Campaign" : formData.type === "WEBSITE" ? "e.g. Company website redesign" : formData.type === "BRANDING" ? "e.g. Logo & brand identity" : "e.g. Diwali lead-gen ads"}
                   className="h-9 text-xs"
                   required
                 />
@@ -734,7 +773,7 @@ export default function ProjectForm({
                   name="description"
                   value={formData.description}
                   onChange={handleInputChange}
-                  placeholder="Briefly describe campaign goals and design scope..."
+                  placeholder={socialProject ? "Briefly describe campaign goals and design scope..." : "Scope, deliverables and anything the client signed off on..."}
                   rows={3}
                   className="text-xs resize-none"
                 />
@@ -1006,12 +1045,28 @@ export default function ProjectForm({
                 onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
               />
               <Label htmlFor="isActive" className="text-xs font-medium cursor-pointer">
-                Active Campaign
+                {socialProject ? "Active Campaign" : "Active project"}
               </Label>
             </div>
+
+            {!socialProject && (
+              <div className="space-y-1.5 md:max-w-xs">
+                <Label htmlFor="budget" className="text-xs font-medium">Agreed price (₹) <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                <Input
+                  id="budget"
+                  name="budget"
+                  inputMode="decimal"
+                  value={formData.budget}
+                  onChange={handleInputChange}
+                  placeholder="e.g. 45000"
+                  className="h-9 text-xs tabular-nums"
+                />
+              </div>
+            )}
           </div>
 
-          {/* Content Targets */}
+          {/* Content Targets — social-media projects only */}
+          {socialProject && (
           <div className="space-y-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-2">
               <Target className="size-3.5 text-primary" />
@@ -1040,6 +1095,7 @@ export default function ProjectForm({
               })}
             </div>
           </div>
+          )}
 
           {/* Actions */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-border/60">

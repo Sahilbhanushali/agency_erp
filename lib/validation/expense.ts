@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { updateSchemaOf } from "@/lib/validation/partial"
 
 export const expenseCategoryEnum = z.enum([
   "SOFTWARE_TOOL",
@@ -43,7 +44,7 @@ export const createExpenseSchema = z.object({
   userId: z.number().optional().nullable(),
 });
 
-export const updateExpenseSchema = createExpenseSchema.partial();
+export const updateExpenseSchema = updateSchemaOf(createExpenseSchema);
 
 export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
