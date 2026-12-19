@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Edit, ExternalLink, Trash2 } from "lucide-react"
+import { Edit, ExternalLink, Trash2, StickyNote } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import {
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { Assignees, DueDate, PriorityBadge, StatusBadge } from "@/components/tasks/task-chrome"
 import type { Task } from "@/types/task"
+import { newStickyNote } from "@/components/notes/sticky-notes"
 
 /**
  * Read-only detail view. Everything a task holds, including the fields the board's
@@ -125,7 +126,17 @@ export default function TaskDetail({
           ) : (
             <span />
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                newStickyNote({ taskId: task.id })
+                onOpenChange(false)
+              }}
+            >
+              <StickyNote className="mr-2 h-4 w-4" aria-hidden="true" />
+              Pin a note
+            </Button>
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Close
             </Button>
