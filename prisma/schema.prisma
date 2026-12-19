@@ -299,6 +299,8 @@ model User {
   stickyNotes StickyNote[] @relation("StickyNotes")
   notificationPreference NotificationPreference?
   notificationSounds     NotificationSound[]
+  contentRuleChecks      ContentRuleCheck[] @relation("ContentRuleChecks")
+  contentIdeas           ContentIdea[]      @relation("ContentIdeas")
 }
 
 model Client {
@@ -401,6 +403,9 @@ model Project {
   assignedUsers User[]            @relation("AssignedProjects")
   posts         Post[]
   strategies    ProjectStrategy[]
+  contentRules   ContentRule[]
+  contentSources ContentSource[]
+  contentIdeas   ContentIdea[]
   activities    UserActivity[]    @relation("ProjectActivities")
   credentials   Credential[]
   exportLinks   ExportLink[]
@@ -455,6 +460,11 @@ model Post {
   festivalId           Int? // Added to reference Festival
   keyword              String?       @db.Text
   customData           Json?
+  /// Content-calendar plan (lib/content-calendar): line 1 of the post, the look, and the
+  /// slide-by-slide outline — what the planner writes before design starts.
+  hook                 String?       @db.Text
+  visualDirection      String?       @db.Text
+  contentOutline       String?       @db.Text
   // Foreign Keys
   projectId            String
   createdById          Int?
@@ -508,6 +518,8 @@ model Post {
   instagramMediaInsights InstagramMediaInsight[]
   tasks                  Task[]
   statusChanges          PostStatusChange[]
+  contentSources         ContentSource[]    @relation("PostContentSources")
+  ruleChecks             ContentRuleCheck[]
   /// Non-workflow history: edits, planned-date changes, files added/removed (timeline).
   events                 PostEvent[]
   dailyTodos             DailyTodo[]
@@ -3987,4 +3999,81 @@ model NotificationSound {
 
   @@id([userId, kind])
   @@map("notification_sounds")
+}
+
+/// A project's content rules ("Rules & gates"): every active rule must be ticked by a
+/// reviewer, for the post's current version, before the post can be approved.
+model ContentRule {
+  id        String   @id @default(cuid())
+  projectId String
+  position  Int      @default(0)
+  title     String   @db.VarChar(191)
+  detail    String?  @db.Text
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  checks  ContentRuleCheck[]
+
+  @@index([projectId])
+  @@map("content_rules")
+}
+
+/// A reviewer's tick of one rule on one post. Only counts for the version it was ticked
+/// on: an edit (new version) needs the rules checked again.
+model ContentRuleCheck {
+  postId      String
+  ruleId      String
+  version     Int
+  checkedById Int?
+  checkedAt   DateTime @default(now())
+
+  post      Post        @relation(fields: [postId], references: [id], onDelete: Cascade)
+  rule      ContentRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  checkedBy User?       @relation("ContentRuleChecks", fields: [checkedById], references: [id], onDelete: SetNull)
+
+  @@id([postId, ruleId])
+  @@index([ruleId])
+  @@map("content_rule_checks")
+}
+
+/// "Trends & sources": a fact, date or figure the calendar relies on, where it came from,
+/// and whether it has been verified — linked to the posts that use it.
+model ContentSource {
+  id        String   @id @default(cuid())
+  projectId String
+  category  String   @db.VarChar(80)
+  item      String   @db.Text
+  source    String?  @db.Text
+  /// UNVERIFIED | VERIFIED | RECHECK
+  status    String   @default("UNVERIFIED") @db.VarChar(16)
+  /// Free text from a spreadsheet ("Dec 23 build map") until posts are linked.
+  usedIn    String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  posts   Post[]  @relation("PostContentSources")
+
+  @@index([projectId])
+  @@map("content_sources")
+}
+
+/// "Parked ideas" and reel ideas: not on a date yet. Scheduling one turns it into a draft post.
+model ContentIdea {
+  id          String    @id @default(cuid())
+  projectId   String
+  title       String    @db.VarChar(191)
+  hook        String?   @db.Text
+  outline     String?   @db.Text
+  format      PostType?
+  createdById Int?
+  createdAt   DateTime  @default(now())
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation("ContentIdeas", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@map("content_ideas")
 }

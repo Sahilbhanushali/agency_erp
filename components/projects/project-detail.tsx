@@ -7,7 +7,7 @@ import useSWR from "swr"
 import useSWRInfinite from "swr/infinite"
 import { formatDistanceToNowStrict } from "date-fns"
 import {
-  ArrowDown, ArrowLeft, ArrowUp, CalendarClock, ChevronDown, Edit, ExternalLink, FileText, FolderKanban, ImageIcon,
+  ArrowDown, ArrowLeft, ArrowUp, CalendarClock, CalendarDays, ChevronDown, Edit, ExternalLink, FileText, FolderKanban, ImageIcon,
   Link2, Mail, Phone, Plus, Search, Users,
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
@@ -128,6 +128,11 @@ export default function ProjectDetail({ id }: { id: string }) {
             {data.can.edit && (
               <Button asChild variant="outline" size="sm">
                 <Link href={`/dashboard/projects/${id}/edit`}><Edit aria-hidden="true" /> Edit project</Link>
+              </Button>
+            )}
+            {social && (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/dashboard/projects/${id}/calendar`}><CalendarDays aria-hidden="true" /> Content calendar</Link>
               </Button>
             )}
             {social ? (

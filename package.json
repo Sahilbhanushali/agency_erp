@@ -11,6 +11,7 @@
     "db:seed:dev": "node --env-file=.env prisma/seed-dev.mjs",
     "test:workflow": "node --test lib/posts/workflow-rules.test.mjs",
     "test:workflow:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-post-workflow.mjs",
+    "test:content-calendar:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-content-calendar.mjs",
     "test:reports": "node --test lib/reports/metrics.test.mjs lib/reports/attribution.test.mjs",
     "test:reports:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-performance-reports.mjs",
     "test:ops:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-ops-modules.mjs",
