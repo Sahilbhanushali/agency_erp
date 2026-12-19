@@ -4,6 +4,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
+import { inAppFilter, preferencesFor } from "@/lib/notifications/preferences"
 
 export async function GET() {
   try {
@@ -20,10 +21,8 @@ export async function GET() {
     }
 
     const notifications = await prisma.notification.findMany({
-      where: { 
-        userId: userId,
-        isRead: false
-      },
+      // Categories this person switched off in their notification settings are left out.
+      where: { userId, isRead: false, ...inAppFilter(await preferencesFor(userId)) },
       orderBy: { createdAt: "desc" },
       take: 50,
     });

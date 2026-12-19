@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import useSWR from "swr"
 import { useChatUnread } from "@/components/chat/chat-provider"
 import { useReminders } from "@/components/layout/pending-work-reminder"
+import { useNotificationPrefs } from "@/components/notifications/use-notification-prefs"
 
 const PREFIX = /^\(\d+\+?\)\s/
 const unreadFetcher = async (url: string) => {
@@ -21,6 +22,8 @@ export function TabTitleBadge() {
   const { data: reminders } = useReminders()
   const { data: unread } = useSWR("/api/notifications", unreadFetcher, { refreshInterval: 60_000, revalidateOnFocus: true })
   const chat = useChatUnread()
+  // "Show counts" off in the person's notification settings: a plain title.
+  const show = useNotificationPrefs().effective?.badges ?? true
   const work = reminders?.modules
   const count = (work ? work.tasks + work.posts + work.approvals : 0) + (Array.isArray(unread) ? unread.length : 0) + chat
 
@@ -28,7 +31,7 @@ export function TabTitleBadge() {
     const label = count > 99 ? "99+" : String(count)
     const apply = () => {
       const base = document.title.replace(PREFIX, "")
-      const want = count > 0 ? `(${label}) ${base}` : base
+      const want = show && count > 0 ? `(${label}) ${base}` : base
       if (document.title !== want) document.title = want
     }
     apply()
@@ -41,7 +44,7 @@ export function TabTitleBadge() {
       observer.disconnect()
       document.title = document.title.replace(PREFIX, "")
     }
-  }, [count])
+  }, [count, show])
 
   return null
 }

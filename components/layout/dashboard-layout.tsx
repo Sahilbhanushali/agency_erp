@@ -1,6 +1,7 @@
 "use client"
 
 import { PendingWorkReminder, useReminders } from "@/components/layout/pending-work-reminder"
+import { useNotificationPrefs } from "@/components/notifications/use-notification-prefs"
 import { TabTitleBadge } from "@/components/layout/tab-title-badge"
 import { StickyNotesButton, StickyNotesLayer } from "@/components/notes/sticky-notes"
 import type React from "react"
@@ -618,8 +619,9 @@ const WORK_COUNT: Record<string, { pick: "tasks" | "posts" | "approvals"; label:
 
 function WorkNavBadge({ href }: { href: string }) {
   const { data } = useReminders()
+  const show = useNotificationPrefs().effective?.badges ?? true
   const spec = WORK_COUNT[href]
-  if (!spec || !data?.modules) return null
+  if (!show || !spec || !data?.modules) return null
   const urgent = spec.pick === "tasks" ? data.counts.overdue > 0 : spec.pick === "posts" && data.items.some((i) => i.group === "mine" && !i.taskId && i.urgent)
   return <NavCount count={data.modules[spec.pick]} label={spec.label} urgent={urgent} />
 }

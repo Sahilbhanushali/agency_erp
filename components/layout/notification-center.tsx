@@ -5,7 +5,7 @@ import { useLiveRefresh } from "@/hooks/use-live-refresh"
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { Bell, CheckCircle, AlertCircle, Clock, MessageSquare, Loader2 } from "lucide-react";
+import { Bell, CheckCircle, AlertCircle, Clock, MessageSquare, Loader2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -125,6 +125,7 @@ export function NotificationCenter() {
       <DropdownMenuContent align="end" className="w-96 p-0">
         <div className="flex items-center justify-between p-3 border-b">
           <h3 className="font-semibold text-sm">Notifications</h3>
+          <div className="flex items-center gap-1">
           {unreadCount > 0 && (
             <Button
               variant="ghost"
@@ -135,6 +136,17 @@ export function NotificationCenter() {
               Mark all as read
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 text-muted-foreground hover:text-foreground"
+            onClick={() => router.push("/dashboard/profile?tab=notifications")}
+            aria-label="Notification settings"
+            title="Notification settings"
+          >
+            <Settings2 className="size-4" aria-hidden="true" />
+          </Button>
+          </div>
         </div>
         <ScrollArea className="max-h-[400px]">
           {isLoading ? (

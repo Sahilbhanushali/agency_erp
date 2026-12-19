@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma"
 import { decryptSmtpPassword, formatFrom, htmlToText, resolveSmtp } from "@/lib/smtp"
 import { renderEmail } from "./render"
 import { templateByKey, type TemplateDef } from "./templates"
+import { emailOptOuts } from "@/lib/notifications/preferences"
 
 /**
  * Sending app email: one place that decides WHICH mailbox sends, WHAT it says, and
@@ -134,11 +135,22 @@ export async function sendTemplate(input: SendTemplateInput): Promise<SendResult
   if (!def) throw new Error(`Unknown email template: ${input.key}`)
   const result: SendResult = { sent: 0, failed: 0, skipped: 0, errors: [] }
   const copy = input.overrideCopy ? { ...input.overrideCopy, enabled: true } : await copyFor(def)
-  const recipients = input.to.filter((r, i, all) => r.email && all.findIndex((x) => x.email?.toLowerCase() === r.email?.toLowerCase()) === i)
+  const unique = input.to.filter((r, i, all) => r.email && all.findIndex((x) => x.email?.toLowerCase() === r.email?.toLowerCase()) === i)
+  // People who turned this kind of email off in their notification settings. A test send
+  // from settings (overrideCopy) always goes.
+  const optedOut = input.overrideCopy ? new Set<string>() : await emailOptOuts(def.key, unique.map((r) => r.email!))
+  const recipients = unique.filter((r) => !optedOut.has(r.email!.toLowerCase()))
   const log = (data: { toAddress: string; subject: string; status: string; error?: string | null; fromAddress?: string | null; senderSource?: string | null; messageId?: string | null }) =>
     prisma.emailLog
       .create({ data: { ...data, templateKey: def.key, actorId: input.actorId ?? null, entityType: input.entity?.type ?? null, entityId: input.entity?.id ?? null } })
       .catch((e) => console.error("[mail] could not write email log", e))
+
+  for (const r of unique) {
+    if (!optedOut.has(r.email!.toLowerCase())) continue
+    const { subject } = renderEmail(def, copy, { ...input.vars, recipientName: firstName(r.name) }, { organizationName: ORGANIZATION_NAME })
+    await log({ toAddress: r.email!, subject, status: "SKIPPED", error: "Turned off in the recipient's notification settings" })
+    result.skipped++
+  }
 
   if (!copy.enabled) {
     // Logged with the subject it would have had, so the log says which item it was about.
@@ -146,7 +158,7 @@ export async function sendTemplate(input: SendTemplateInput): Promise<SendResult
       const { subject } = renderEmail(def, copy, { ...input.vars, recipientName: firstName(r.name) }, { organizationName: ORGANIZATION_NAME })
       await log({ toAddress: r.email!, subject, status: "SKIPPED", error: "Template turned off in settings" })
     }
-    result.skipped = recipients.length
+    result.skipped += recipients.length
     return result
   }
 
