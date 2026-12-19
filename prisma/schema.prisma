@@ -296,6 +296,7 @@ model User {
   chatReactions           ChatReaction[]        @relation("ChatReactions")
 
   @@map("users")
+  stickyNotes StickyNote[] @relation("StickyNotes")
 }
 
 model Client {
@@ -1696,6 +1697,7 @@ model Task {
   project    Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
   client     Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
   dailyTodos DailyTodo[]
+  stickyNotes StickyNote[]
   events     TaskEvent[]
 
   @@index([status])
@@ -3933,4 +3935,25 @@ enum ProjectType {
   PERFORMANCE_MARKETING
   VIDEO_PRODUCTION
   OTHER
+}
+
+/// A personal sticky note that floats over every dashboard page, optionally about a task.
+/// Private to its owner; position is stored so it stays put across pages, tabs and devices.
+model StickyNote {
+  id        String   @id @default(cuid())
+  userId    Int
+  taskId    String?
+  text      String   @db.Text
+  color     String   @default("yellow") @db.VarChar(16)
+  x         Int      @default(24)
+  y         Int      @default(96)
+  collapsed Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User  @relation("StickyNotes", fields: [userId], references: [id], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@map("sticky_notes")
 }

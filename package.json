@@ -32,7 +32,8 @@
     "test:studio:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-creative-studio.mjs",
     "test:influencers": "node --test lib/influencers/import.test.ts",
     "test:influencers:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-influencers.mjs",
-    "test:project-types:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-project-types.mjs"
+    "test:project-types:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-project-types.mjs",
+    "test:reminders:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-reminders.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",

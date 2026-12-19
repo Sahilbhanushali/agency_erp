@@ -1,6 +1,8 @@
 "use client"
 
-import { PendingWorkReminder } from "@/components/layout/pending-work-reminder"
+import { PendingWorkReminder, useReminders } from "@/components/layout/pending-work-reminder"
+import { TabTitleBadge } from "@/components/layout/tab-title-badge"
+import { StickyNotesButton, StickyNotesLayer } from "@/components/notes/sticky-notes"
 import type React from "react"
 import { useEffect, useState, useCallback } from "react"
 import Link from "next/link"
@@ -380,6 +382,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
               <Moon className="absolute size-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
             </Button>
 
+            <StickyNotesButton userId={Number(session.user.id)} />
+
             {/* Notification Center */}
             <DesktopNotifications />
             <NotificationCenter />
@@ -455,7 +459,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                           href={item.href}
                           aria-current={isActive ? "page" : undefined}
                           title={item.name}
-                          className={`group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring lg:group-data-[collapsed=true]/side:h-10 lg:group-data-[collapsed=true]/side:justify-center lg:group-data-[collapsed=true]/side:px-0 ${
+                          className={`group relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring lg:group-data-[collapsed=true]/side:h-10 lg:group-data-[collapsed=true]/side:justify-center lg:group-data-[collapsed=true]/side:px-0 ${
                             isActive
                               ? "bg-accent text-accent-foreground font-semibold shadow-2xs"
                               : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
@@ -463,7 +467,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
                         >
                           <item.icon className={`size-4 shrink-0 transition-colors ${isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground"}`} />
                           <span className="truncate lg:group-data-[collapsed=true]/side:sr-only">{item.name}</span>
-                          {item.module === "chat" && <ChatNavBadge />}
+                          {item.module === "chat" ? <ChatNavBadge /> : <WorkNavBadge href={item.href} />}
                         </Link>
                       </li>
                     )
@@ -588,6 +592,8 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         </div>
       </main>
       <PendingWorkReminder userId={Number(session.user.id)} />
+      <StickyNotesLayer userId={Number(session.user.id)} />
+      <TabTitleBadge />
     </div>
     </ChatProvider>
   )
@@ -596,11 +602,38 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
 /** Unread chat messages, beside the Chat link. Reads the provider mounted above. */
 function ChatNavBadge() {
   const unread = useChatUnread()
-  if (unread === 0) return null
+  return <NavCount count={unread} label="unread messages" />
+}
+
+/**
+ * The same numbers the tab title adds up, shown on the module they belong to: open task
+ * reminders on My Tasks, posts to work on under Projects, posts to approve on Approvals.
+ * Shares the reminder popup's SWR request, so it costs no extra fetch.
+ */
+const WORK_COUNT: Record<string, { pick: "tasks" | "posts" | "approvals"; label: string }> = {
+  "/dashboard/tasks": { pick: "tasks", label: "tasks need you" },
+  "/dashboard/projects": { pick: "posts", label: "posts to work on" },
+  "/dashboard/approvals": { pick: "approvals", label: "posts waiting for your approval" },
+}
+
+function WorkNavBadge({ href }: { href: string }) {
+  const { data } = useReminders()
+  const spec = WORK_COUNT[href]
+  if (!spec || !data?.modules) return null
+  const urgent = spec.pick === "tasks" ? data.counts.overdue > 0 : spec.pick === "posts" && data.items.some((i) => i.group === "mine" && !i.taskId && i.urgent)
+  return <NavCount count={data.modules[spec.pick]} label={spec.label} urgent={urgent} />
+}
+
+function NavCount({ count, label, urgent = false }: { count: number; label: string; urgent?: boolean }) {
+  if (count <= 0) return null
   return (
-    <span className="ml-auto rounded-full bg-primary px-1.5 text-xs font-semibold leading-4 tabular-nums text-primary-foreground">
-      {unread > 99 ? "99+" : unread}
-      <span className="sr-only"> unread messages</span>
+    <span
+      className={`ml-auto rounded-full px-1.5 text-xs font-semibold leading-4 tabular-nums lg:group-data-[collapsed=true]/side:absolute lg:group-data-[collapsed=true]/side:right-0.5 lg:group-data-[collapsed=true]/side:top-0.5 lg:group-data-[collapsed=true]/side:px-1 lg:group-data-[collapsed=true]/side:text-[10px] ${
+        urgent ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground"
+      }`}
+    >
+      {count > 99 ? "99+" : count}
+      <span className="sr-only"> {label}</span>
     </span>
   )
 }
