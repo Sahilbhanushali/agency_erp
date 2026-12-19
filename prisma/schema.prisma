@@ -297,6 +297,8 @@ model User {
 
   @@map("users")
   stickyNotes StickyNote[] @relation("StickyNotes")
+  notificationPreference NotificationPreference?
+  notificationSounds     NotificationSound[]
 }
 
 model Client {
@@ -3956,4 +3958,33 @@ model StickyNote {
 
   @@index([userId])
   @@map("sticky_notes")
+}
+
+/// One person's notification settings (lib/notifications/preferences.ts). No row means
+/// the defaults: everything on, so nobody has to set anything.
+model NotificationPreference {
+  userId    Int      @id
+  prefs     Json
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+/// A person's own alert sound, one per kind ("normal" | "urgent"). Kept in the database,
+/// not public/uploads, so it is only ever served back to its owner. At most 1 MB.
+model NotificationSound {
+  userId    Int
+  kind      String   @db.VarChar(16)
+  name      String   @db.VarChar(120)
+  mime      String   @db.VarChar(40)
+  size      Int
+  data      Bytes    @db.MediumBlob
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, kind])
+  @@map("notification_sounds")
 }

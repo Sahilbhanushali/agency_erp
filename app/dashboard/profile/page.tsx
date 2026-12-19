@@ -1,6 +1,7 @@
 "use client"
 
 import { MyMailbox } from "@/components/profile/my-mailbox"
+import { NotificationPreferencesPanel } from "@/components/notifications/notification-preferences"
 import type React from "react"
 
 import { useState, useEffect, useRef } from "react"
@@ -15,7 +16,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { PageHeader } from "@/components/ui/page-header"
-import { Camera, Loader2, Upload, Trash2, ShieldCheck, User, Link as LinkIcon, Image as ImageIcon, Sun, Moon, Laptop, Check, Mail } from "lucide-react"
+import { Camera, Loader2, Upload, Trash2, ShieldCheck, User, Link as LinkIcon, Image as ImageIcon, Sun, Moon, Laptop, Check, Mail, Bell } from "lucide-react"
 import { resizeImageFile } from "@/lib/resize-image"
 import { useTheme } from "next-themes"
 
@@ -24,6 +25,12 @@ export default function DashboardProfilePage() {
   const router = useRouter()
   const { theme, setTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
+  // Deep-linkable (?tab=notifications from the reminders popup); read once on mount.
+  const [tab, setTab] = useState("profile")
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab")
+    if (wanted && ["profile", "password", "appearance", "mailbox", "notifications"].includes(wanted)) setTab(wanted)
+  }, [])
   const [isLoading, setIsLoading] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState<string>("")
   const [externalUrl, setExternalUrl] = useState<string>("")
@@ -369,8 +376,8 @@ export default function DashboardProfilePage() {
           </div>
         </div>
 
-        <Tabs defaultValue="profile" className="space-y-4">
-          <TabsList className="grid w-full grid-cols-4 max-w-lg">
+        <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+          <TabsList className="flex h-auto w-full max-w-2xl flex-wrap justify-start sm:grid sm:grid-cols-5">
             <TabsTrigger value="profile" className="gap-2">
               <User className="size-3.5" />
               Profile
@@ -387,6 +394,10 @@ export default function DashboardProfilePage() {
             <TabsTrigger value="mailbox" className="gap-2">
               <Mail className="size-3.5" />
               Mailbox
+            </TabsTrigger>
+            <TabsTrigger value="notifications" className="gap-2">
+              <Bell className="size-3.5" />
+              Notifications
             </TabsTrigger>
           </TabsList>
 
@@ -860,6 +871,10 @@ export default function DashboardProfilePage() {
           </TabsContent>
           <TabsContent value="mailbox" className="space-y-4">
             <MyMailbox />
+          </TabsContent>
+
+          <TabsContent value="notifications" className="space-y-4">
+            <NotificationPreferencesPanel />
           </TabsContent>
         </Tabs>
       </div>

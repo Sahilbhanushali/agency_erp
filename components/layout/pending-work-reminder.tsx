@@ -6,10 +6,11 @@ import useSWR from "swr"
 import toast from "react-hot-toast"
 import {
   AlarmClock, AlertTriangle, BellRing, Check, CheckCheck, ChevronDown, CircleCheck, Clock, FilePenLine, Forward,
-  Hand, Loader2, MessageSquareWarning, ShieldCheck, UserPlus, Volume2, VolumeX, X,
+  Hand, Loader2, MessageSquareWarning, Settings2, ShieldCheck, UserPlus, Volume2, VolumeX, X,
 } from "lucide-react"
+import { soundOptions, useNotificationPrefs } from "@/components/notifications/use-notification-prefs"
 import { playAlertSound, primeAlertSound } from "@/components/layout/alert-sound"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
 import type { Reminder, ReminderFeed, ReminderGroup, ReminderKind } from "@/lib/reminders/feed"
 
@@ -54,8 +55,6 @@ interface Memory {
   /** Updates marked as seen — gone from the list. */
   read: string[]
   snoozeUntil: number
-  /** No alert sound. */
-  muted?: boolean
 }
 const today = () => new Date().toLocaleDateString("en-CA")
 const blank = (): Memory => ({ day: today(), seen: [], read: [], snoozeUntil: 0 })
@@ -81,18 +80,30 @@ export function PendingWorkReminder({ userId }: { userId: number }) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<ReminderGroup>("mine")
   const [busy, setBusy] = useState<string | null>(null)
+  // The person's own settings (Profile → Notifications). Nothing happens on its own until
+  // they are known, so a "popup off" setting never flashes the panel open first.
+  const { effective: prefs, update: updatePrefs } = useNotificationPrefs()
 
   useEffect(() => {
     let m = blank()
     try {
       const raw = localStorage.getItem(storageKey)
-      if (raw) m = { ...blank(), ...JSON.parse(raw) }
+      if (raw) {
+        const { muted, ...rest } = JSON.parse(raw)
+        m = { ...blank(), ...rest }
+        // The mute button used to be remembered in this browser only; carry it over to the
+        // account setting once, so nobody who muted it hears it again.
+        if (muted === true) {
+          void updatePrefs({ sound: false }).catch(() => {})
+          localStorage.setItem(storageKey, JSON.stringify(m))
+        }
+      }
     } catch {
       /* unreadable: start fresh */
     }
     if (m.day !== today()) m = { ...m, day: today(), seen: [] }
     setMem(m)
-  }, [storageKey])
+  }, [storageKey, updatePrefs])
 
   const save = useCallback(
     (next: Memory) => {
@@ -122,32 +133,38 @@ export function PendingWorkReminder({ userId }: { userId: number }) {
   useEffect(() => primeAlertSound(), [])
 
   // Open by default: on every page load the panel starts open while anything is on the
-  // list (not snoozed). Minimising holds for the rest of the visit.
+  // list (not snoozed). Minimising holds for the rest of the visit. Settings can limit
+  // this to new items only ("new") or keep it to the pill ("off").
   const openedOnLoad = useRef(false)
   useEffect(() => {
-    if (openedOnLoad.current || !mem || !items.length) return
+    if (openedOnLoad.current || !mem || !prefs || !items.length) return
     openedOnLoad.current = true
-    if (Date.now() < mem.snoozeUntil) return
+    if (prefs.popup !== "always" || Date.now() < mem.snoozeUntil) return
     setTab((["mine", "decide", "updates"] as const).find((g) => items.some((i) => i.group === g && i.urgent)) ?? items[0].group)
     setOpen(true)
-  }, [items, mem])
+  }, [items, mem, prefs])
 
-  // Something not shown before: sound the alert once and open the panel — unless snoozed.
+  // Something not shown before: sound the alert once and open the panel — unless snoozed,
+  // and only as far as the person's settings allow.
   const alerted = useRef(new Set<string>())
   useEffect(() => {
-    if (!mem || !items.length || Date.now() < mem.snoozeUntil) return
+    if (!mem || !prefs || !items.length || Date.now() < mem.snoozeUntil) return
     const seen = new Set(mem.seen)
     const fresh = items.filter((i) => !seen.has(i.key) && !alerted.current.has(i.key))
     if (!fresh.length) return
     for (const i of fresh) alerted.current.add(i.key)
-    if (!mem.muted) void playAlertSound(fresh.some((i) => i.urgent) ? "urgent" : "normal")
-    if (!open) {
+    if (prefs.sound) {
+      const kind = fresh.some((i) => i.urgent) ? "urgent" : "normal"
+      void playAlertSound(kind, soundOptions(prefs, kind))
+    }
+    if (!open && prefs.popup !== "off") {
       setTab((fresh.find((i) => i.urgent) ?? fresh[0]).group)
       setOpen(true)
     }
-  }, [items, mem, open])
+  }, [items, mem, open, prefs])
 
   if (!data || !mem || items.length === 0) return null
+  const soundOn = prefs?.sound ?? true
 
   const collapse = () => {
     save({ ...mem, seen: [...new Set([...mem.seen, ...items.map((i) => i.key)])] })
@@ -224,16 +241,16 @@ export function PendingWorkReminder({ userId }: { userId: number }) {
         <button
           type="button"
           onClick={() => {
-            const muted = !mem.muted
-            save({ ...mem, muted })
-            if (!muted) void playAlertSound("normal")
+            // Saved to the account, so it follows the person to every browser.
+            void updatePrefs({ sound: !soundOn }).catch(() => toast.error("Could not save the sound setting"))
+            if (!soundOn) void playAlertSound("normal", { ...soundOptions(prefs, "normal"), preview: true })
           }}
           className="grid size-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={mem.muted ? "Turn alert sound on" : "Mute alert sound"}
-          aria-pressed={!!mem.muted}
-          title={mem.muted ? "Alert sound is off" : "Alert sound is on"}
+          aria-label={soundOn ? "Mute alert sound" : "Turn alert sound on"}
+          aria-pressed={!soundOn}
+          title={soundOn ? "Alert sound is on" : "Alert sound is off"}
         >
-          {mem.muted ? <VolumeX className="size-4" aria-hidden="true" /> : <Volume2 className="size-4" aria-hidden="true" />}
+          {!soundOn ? <VolumeX className="size-4" aria-hidden="true" /> : <Volume2 className="size-4" aria-hidden="true" />}
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -254,6 +271,13 @@ export function PendingWorkReminder({ userId }: { userId: number }) {
               }}
             >
               Until tomorrow, 9 am
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link href="/dashboard/profile?tab=notifications" onClick={collapse}>
+                <Settings2 className="mr-2 size-3.5" aria-hidden="true" />
+                Notification settings
+              </Link>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
