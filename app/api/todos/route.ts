@@ -11,6 +11,7 @@ import {
 } from "@/lib/todos/service"
 import { todoCreateSchema, todoQuerySchema } from "@/lib/validation/todo"
 import type { Prisma } from "@prisma/client"
+import { inactiveUsersResponse } from "@/lib/users/active"
 
 export const dynamic = "force-dynamic"
 
@@ -259,6 +260,11 @@ export async function POST(request: NextRequest) {
         { error: "Forbidden: you can only plan your own day" },
         { status: 403 },
       )
+    }
+    if (targetUserId !== auth.userId) {
+      // Nobody plans a day for someone who has been deactivated.
+      const inactive = await inactiveUsersResponse([targetUserId])
+      if (inactive) return inactive
     }
 
     const date = dayStart(parsed.data.date)

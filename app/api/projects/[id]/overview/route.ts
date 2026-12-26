@@ -28,6 +28,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
         client: { select: { id: true, name: true, email: true, phone: true, company: true, avatar: true } },
         clientCompany: { select: { id: true, name: true, logo: true } },
         manager: { select: PUBLIC_USER_SELECT },
+        teamLeadId: true,
         assignedUsers: { select: PUBLIC_USER_SELECT, orderBy: { name: "asc" } },
       },
     })
@@ -94,7 +95,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
     })
     const team = [
       ...(project.manager ? [member(project.manager, "Project manager")] : []),
-      ...project.assignedUsers.filter((u) => u.id !== project.manager?.id).map((u) => member(u, "Team member")),
+      ...project.assignedUsers.filter((u) => u.id !== project.manager?.id).map((u) => member(u, u.id === project.teamLeadId ? "Team lead" : "Team member")),
     ]
 
     const daysLeft = project.endDate ? Math.ceil((project.endDate.getTime() - now.getTime()) / 86_400_000) : null
@@ -111,6 +112,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ id
       project: {
         ...project,
         postTypes: undefined,
+        teamLeadId: undefined,
         // The agreed price is commercial: only people who can edit the project see it.
         budget: canEdit && project.budget !== null ? project.budget.toString() : null,
         clientName: projectCompanyName(project) ?? project.client?.name ?? null,

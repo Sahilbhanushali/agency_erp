@@ -66,6 +66,7 @@ const EMAIL_CATEGORY: Record<string, NotificationCategory> = {
   "post.comment": "comments",
   "payroll.payslip": "hr",
   "report.eod": "reports",
+  "report.project_status": "reports",
 }
 
 /** Lower-cased addresses of staff who turned this template's email off. */

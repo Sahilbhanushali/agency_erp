@@ -13,6 +13,7 @@ import { PostStatus, Platform, PostType, ContentStatus } from '@prisma/client';
 import { can, contentScope, isClientContact, requireCan } from "@/lib/api-auth";
 import { namesSatisfying } from "@/lib/permissions/catalog";
 import { clientIp } from "@/lib/rate-limit"
+import { inactiveUsersResponse } from "@/lib/users/active";
 
 export async function POST(request: NextRequest) {
   try {
@@ -134,6 +135,9 @@ export async function POST(request: NextRequest) {
     }
 
     let assignedUsers: any[] = [];
+    // A new post can't be given to someone who has been deactivated.
+    const inactive = await inactiveUsersResponse([validatedAssignedToId, ...validatedAssignedUserIds]);
+    if (inactive) return inactive;
     if (validatedAssignedUserIds.length > 0) {
       assignedUsers = await prisma.user.findMany({
         where: { id: { in: validatedAssignedUserIds } },

@@ -8,6 +8,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { requireCan } from "@/lib/api-auth";
 import { clientIp } from "@/lib/rate-limit"
+import { inactiveUsersResponse } from "@/lib/users/active";
 
 type PostStatus = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED';
 type PostType = 'PHOTO' | 'REEL' | 'STORY' | 'CAROUSEL' | 'CUSTOM';
@@ -103,6 +104,8 @@ export async function POST(request: NextRequest) {
       if (!assignedUser) {
         return NextResponse.json({ error: 'Invalid assigned designer ID' }, { status: 400 });
       }
+      const inactive = await inactiveUsersResponse([assignedIdNum]);
+      if (inactive) return inactive;
       if (!assignedUser.role || assignedUser.role.name.toLowerCase() !== "designer") {
         return NextResponse.json(
           { error: "Assigned user must have Designer role" },

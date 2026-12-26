@@ -148,6 +148,7 @@ model User {
   // Relations
   role              Role?              @relation(fields: [roleId], references: [id])
   clientProjects    Project[]          @relation("ClientProjects")
+  ledProjects       Project[]          @relation("ProjectTeamLead")
   assignedProjects  Project[]          @relation("AssignedProjects")
   smtpDetails       SmtpDetails?       @relation("UserToSmtpDetails")
   createdPosts      Post[]             @relation("CreatedPosts")
@@ -395,11 +396,17 @@ model Project {
   clientId        String?
   clientCompanyId String?
   managerId       Int?
+  /// The project's team lead. Gets the project status report when that is turned on.
+  teamLeadId      Int?
+  /// Whether the team lead gets the project status report. null = follow the default
+  /// set on the "Project status report" scheduled job.
+  teamLeadReport  Boolean?
 
   // Relations
   client        Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
   clientCompany ClientCompany?    @relation(fields: [clientCompanyId], references: [id], onDelete: SetNull)
   manager       User?             @relation("ClientProjects", fields: [managerId], references: [id], onDelete: SetNull)
+  teamLead      User?             @relation("ProjectTeamLead", fields: [teamLeadId], references: [id], onDelete: SetNull)
   assignedUsers User[]            @relation("AssignedProjects")
   posts         Post[]
   strategies    ProjectStrategy[]
@@ -2986,6 +2993,8 @@ model ScheduledJob {
   lastStatus  String? // "ok" | "error"
   lastMessage String?   @db.Text
   updatedById Int?
+  /// Job-specific settings, e.g. { teamLeads: true } for the project status report.
+  options     Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

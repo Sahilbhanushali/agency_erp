@@ -21,6 +21,8 @@ export interface JobDefinition {
   supportsRecipients: boolean
   /** Plain English for what "Automatic" means for this job, shown in the UI. */
   autoRecipients: string
+  /** Offers "also send to project team leads" (stored in ScheduledJob.options.teamLeads). */
+  teamLeadOption?: boolean
   /** When mode is AUTO, resolve recipients from the holders of this permission. */
   autoPermission?: { module: string; action: string }
 }
@@ -96,14 +98,16 @@ export const JOB_REGISTRY: JobDefinition[] = [
     autoRecipients: "the Team Lead",
   },
   {
+    // Key kept from the old script job so its schedule and recipient choice carry over.
     key: "daily-delay-report",
-    label: "Project delay alert",
-    description: "Posts whose design is late against their scheduled publish date.",
+    label: "Project status report",
+    description:
+      "Each project's progress this month and whether its designs are late against their publish dates. Each person gets only their own projects; team members are not sent it.",
     defaultCron: "0 21 * * *",
-    script: { module: "./dailyDelayReport", fn: "sendDailyDelayReport" },
+    endpoint: "/api/reports/project-status",
     supportsRecipients: true,
-    autoRecipients: "everyone who may read reports",
-    autoPermission: { module: "reports", action: "read" },
+    autoRecipients: "each project's manager, and its team lead when that is turned on",
+    teamLeadOption: true,
   },
 ]
 

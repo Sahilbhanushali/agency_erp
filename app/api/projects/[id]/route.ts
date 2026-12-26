@@ -12,6 +12,7 @@ import path from "path"
 import { deleteLocalFile, safeUploadName } from "@/lib/storage";
 import { requireCan } from "@/lib/api-auth";
 import { clientIp } from "@/lib/rate-limit"
+import { inactiveUsersResponse } from "@/lib/users/active"
 
 // Interface for postTypes JSON object
 interface PostTypeCount {
@@ -210,6 +211,15 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     }
 
     const currentAssignedUserIds = oldProject.assignedUsers.map((user: any) => user.id) || [];
+    // Nobody deactivated can be added as manager or member; people already on it may stay.
+    const inactive = await inactiveUsersResponse(
+      [managerId, ...assignedUserIds.map((v: unknown) => parseInt(String(v), 10))],
+      [...currentAssignedUserIds, ...(oldProject.managerId ? [oldProject.managerId] : [])],
+    )
+    if (inactive) return inactive
+    // A team lead who is taken off the team stops being its lead.
+    const nextIds = new Set<number>(assignedUserIds.map((v: unknown) => parseInt(String(v), 10)))
+    const dropLead = oldProject.teamLeadId !== null && !nextIds.has(oldProject.teamLeadId)
 
     // Handle strategy update for specific month/year if provided
     let strategyUpdate;
@@ -269,6 +279,7 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
         clientId,
         clientCompanyId,
         managerId: managerId || null,
+        ...(dropLead ? { teamLeadId: null } : {}),
         startDate: new Date(startDate),
         endDate: endDate ? new Date(endDate) : null,
         isActive,

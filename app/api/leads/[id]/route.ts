@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requireCan } from "@/lib/api-auth";
+import { inactiveUsersResponse } from "@/lib/users/active";
 
 export const dynamic = "force-dynamic";
 
@@ -88,6 +89,8 @@ export async function PATCH(
     if (currency !== undefined) updateData.currency = currency;
     if (assignedToId !== undefined) {
       updateData.assignedToId = assignedToId && !isNaN(parseInt(assignedToId, 10)) ? parseInt(assignedToId, 10) : null;
+      const inactive = await inactiveUsersResponse([updateData.assignedToId], currentLead.assignedToId ? [currentLead.assignedToId] : []);
+      if (inactive) return inactive;
     }
     if (notes !== undefined) updateData.notes = notes;
     if (requirements !== undefined) updateData.requirements = requirements;

@@ -139,14 +139,27 @@ export async function sendTemplate(input: SendTemplateInput): Promise<SendResult
   // People who turned this kind of email off in their notification settings. A test send
   // from settings (overrideCopy) always goes.
   const optedOut = input.overrideCopy ? new Set<string>() : await emailOptOuts(def.key, unique.map((r) => r.email!))
-  const recipients = unique.filter((r) => !optedOut.has(r.email!.toLowerCase()))
+  // Deactivated people get no mail from the app. Addresses that are not app users (a
+  // client, a shared inbox) are unaffected.
+  const deactivated = new Set(
+    unique.length
+      ? (await prisma.user.findMany({ where: { email: { in: unique.map((r) => r.email!) }, isActive: false }, select: { email: true } })).map((u) => u.email.toLowerCase())
+      : [],
+  )
+  const recipients = unique.filter((r) => !optedOut.has(r.email!.toLowerCase()) && !deactivated.has(r.email!.toLowerCase()))
   const log = (data: { toAddress: string; subject: string; status: string; error?: string | null; fromAddress?: string | null; senderSource?: string | null; messageId?: string | null }) =>
     prisma.emailLog
       .create({ data: { ...data, templateKey: def.key, actorId: input.actorId ?? null, entityType: input.entity?.type ?? null, entityId: input.entity?.id ?? null } })
       .catch((e) => console.error("[mail] could not write email log", e))
 
   for (const r of unique) {
-    if (!optedOut.has(r.email!.toLowerCase())) continue
+    if (!deactivated.has(r.email!.toLowerCase())) continue
+    const { subject } = renderEmail(def, copy, { ...input.vars, recipientName: firstName(r.name) }, { organizationName: ORGANIZATION_NAME })
+    await log({ toAddress: r.email!, subject, status: "SKIPPED", error: "Recipient's account is deactivated" })
+    result.skipped++
+  }
+  for (const r of unique) {
+    if (deactivated.has(r.email!.toLowerCase()) || !optedOut.has(r.email!.toLowerCase())) continue
     const { subject } = renderEmail(def, copy, { ...input.vars, recipientName: firstName(r.name) }, { organizationName: ORGANIZATION_NAME })
     await log({ toAddress: r.email!, subject, status: "SKIPPED", error: "Turned off in the recipient's notification settings" })
     result.skipped++

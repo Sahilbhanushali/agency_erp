@@ -34,7 +34,8 @@
     "test:influencers": "node --test lib/influencers/import.test.ts",
     "test:influencers:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-influencers.mjs",
     "test:project-types:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-project-types.mjs",
-    "test:reminders:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-reminders.mjs"
+    "test:reminders:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-reminders.mjs",
+    "test:report-recipients:api": "node --env-file=.env --test --test-concurrency=1 scripts/test-report-recipients.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",

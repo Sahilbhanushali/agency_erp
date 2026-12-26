@@ -56,11 +56,13 @@ export async function validateTaskLinks(
   },
   /** For an edit: the post the task is already on, if the edit does not change it. */
   existingPostId?: string | null,
+  /** For an edit: people already on the task, who may stay even if since deactivated. */
+  existingAssigneeIds: number[] = [],
 ): Promise<{ error: string } | { projectId: string | null | undefined }> {
   const postId = input.postId !== undefined ? input.postId : existingPostId
   const [assignees, post, project, client] = await Promise.all([
     input.assigneeIds?.length
-      ? prisma.user.findMany({ where: { id: { in: input.assigneeIds } }, select: { id: true } })
+      ? prisma.user.findMany({ where: { id: { in: input.assigneeIds } }, select: { id: true, name: true, isActive: true } })
       : [],
     postId ? prisma.post.findUnique({ where: { id: postId }, select: { id: true, projectId: true } }) : null,
     input.projectId
@@ -73,6 +75,11 @@ export async function validateTaskLinks(
 
   if (input.assigneeIds?.length && assignees.length !== input.assigneeIds.length) {
     return { error: "One of those users no longer exists" }
+  }
+  // Deactivated people can't be given new work; someone already on the task may stay.
+  const inactive = assignees.filter((u) => !u.isActive && !existingAssigneeIds.includes(u.id))
+  if (inactive.length) {
+    return { error: `${inactive.map((u) => u.name ?? "That person").join(", ")} ${inactive.length === 1 ? "is" : "are"} deactivated and can't be assigned` }
   }
   if (postId && !post) return { error: "That post no longer exists" }
   if (input.projectId && !project) return { error: "That project no longer exists" }

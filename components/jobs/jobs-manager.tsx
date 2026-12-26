@@ -59,6 +59,8 @@ interface Job {
   isEnabled: boolean
   supportsRecipients: boolean
   autoRecipients: string
+  /** Project status report: whether team leads get their projects by default. null = no such setting. */
+  teamLeads: boolean | null
   recipientMode: "AUTO" | "EXPLICIT" | "BOTH"
   recipients: { id: number; name: string | null; email: string }[]
   recipientEmails: string[]
@@ -182,6 +184,7 @@ function JobCard({
   const [userIds, setUserIds] = useState<number[]>(job.recipients.map((r) => r.id))
   const [emails, setEmails] = useState<string[]>(job.recipientEmails)
   const [newEmail, setNewEmail] = useState("")
+  const [teamLeads, setTeamLeads] = useState(job.teamLeads === true)
   const [saving, setSaving] = useState(false)
   const [toggling, setToggling] = useState(false)
   const [running, setRunning] = useState(false)
@@ -213,6 +216,7 @@ function JobCard({
         ...(job.supportsRecipients
           ? { recipientMode: mode, recipientUserIds: userIds, recipientEmails: emails }
           : {}),
+        ...(job.teamLeads !== null ? { teamLeads } : {}),
       })
       toast.success(`${job.label} updated`)
       onOpenChange(false)
@@ -456,6 +460,21 @@ function JobCard({
                     </p>
                   </div>
 
+                  {job.teamLeads !== null && (
+                    <div className="flex items-start justify-between gap-3 rounded-md border border-border/70 bg-card p-2.5">
+                      <div className="min-w-0">
+                        <Label htmlFor={`${job.key}-leads`} className="text-xs font-medium">
+                          Send team leads their projects
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          The default for every project. A project can override it on its Team tab.
+                          {mode === "EXPLICIT" && " Has no effect while only the chosen people below receive it."}
+                        </p>
+                      </div>
+                      <Switch id={`${job.key}-leads`} checked={teamLeads} onCheckedChange={setTeamLeads} disabled={mode === "EXPLICIT"} />
+                    </div>
+                  )}
+
                   {mode !== "AUTO" && (
                     <>
                       <div className="space-y-1.5">
@@ -578,6 +597,7 @@ function JobCard({
                       setExpression(job.cronExpression)
                       setTimezone(job.timezone)
                       setMode(job.recipientMode)
+                      setTeamLeads(job.teamLeads === true)
                       setUserIds(job.recipients.map((r) => r.id))
                       setEmails(job.recipientEmails)
                       setFieldError(null)

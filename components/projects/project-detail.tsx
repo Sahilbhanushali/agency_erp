@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ProjectReportSettings } from "@/components/projects/project-report-settings"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { LoadError } from "@/components/load-error"
@@ -184,7 +185,12 @@ export default function ProjectDetail({ id }: { id: string }) {
         />
       )}
       {tab === "posts" && <PostsTab projectId={id} canCreate={data.can.createPost} />}
-      {tab === "team" && <TeamTab team={data.team} canEdit={data.can.edit} projectId={id} />}
+      {tab === "team" && (
+        <div className="space-y-4">
+          <TeamTab team={data.team} canEdit={data.can.edit} projectId={id} />
+          <ProjectReportSettings projectId={id} onChanged={() => mutate()} />
+        </div>
+      )}
       {tab === "activity" && <ActivityTab projectId={id} />}
       {tab === "files" && <FilesTab projectId={id} />}
     </div>
@@ -697,7 +703,7 @@ function TeamTab({ team, canEdit, projectId }: { team: any[]; canEdit: boolean; 
                       </span>
                     </span>
                   </TableCell>
-                  <TableCell><Badge variant={m.projectRole === "Project manager" ? "info" : "neutral"}>{m.projectRole}</Badge></TableCell>
+                  <TableCell><Badge variant={m.projectRole === "Project manager" ? "info" : m.projectRole === "Team lead" ? "success" : "neutral"}>{m.projectRole}</Badge></TableCell>
                   <TableCell className="text-right tabular-nums">{m.openTasks}</TableCell>
                   <TableCell className={cn("text-right tabular-nums", m.overdueTasks && "font-medium text-destructive")}>{m.overdueTasks}</TableCell>
                   <TableCell className="text-right tabular-nums">{m.doneTasks}</TableCell>

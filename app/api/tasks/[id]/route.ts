@@ -160,7 +160,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
 
     }
 
-    const links = await validateTaskLinks(input, existing.postId)
+    const links = await validateTaskLinks(input, existing.postId, existing.assignees.map((a) => a.id))
     if ("error" in links) return NextResponse.json({ error: links.error }, { status: 422 })
 
     const task = await applyUpdate(
