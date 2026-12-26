@@ -11,6 +11,7 @@ import path from "path";
 import { can, requireCan } from "@/lib/api-auth";
 import { clientIp } from "@/lib/rate-limit"
 import { budgetSchema, plansPosts, projectTypeSchema } from "@/lib/projects/types"
+import { inactiveUsersResponse } from "@/lib/users/active";
 
 export const dynamic = "force-dynamic";
 
@@ -227,6 +228,8 @@ export async function POST(request: NextRequest) {
     // Fetch users with ADMIN and Manager roles
     const adminAndManagerUsers = await prisma.user.findMany({
       where: {
+        // Only people who can still sign in join a new project automatically.
+        isActive: true,
         role: {
           name: {
             in: ["Admin", "Manager"],
@@ -245,6 +248,14 @@ export async function POST(request: NextRequest) {
         ...adminAndManagerUsers.map((user: any) => user.id),
       ]),
     ];
+
+    {
+      const inactive = await inactiveUsersResponse([
+        managerId ? parseInt(managerId) : null,
+        ...assignedUserIds.map((id: string) => parseInt(id)),
+      ]);
+      if (inactive) return inactive;
+    }
 
     let imageUrl: string | null = null;
     if (imageFile) {
@@ -364,6 +375,13 @@ export async function PUT(request: NextRequest) {
     });
 
     const currentAssignedUserIds = currentProject?.assignedUsers.map((user: any) => user.id) || [];
+    {
+      const inactive = await inactiveUsersResponse(
+        [managerId ? parseInt(managerId) : null, ...assignedUserIds.map((id: any) => parseInt(id))],
+        [...currentAssignedUserIds, ...(currentProject?.managerId ? [currentProject.managerId] : [])],
+      );
+      if (inactive) return inactive;
+    }
 
     const project = await prisma.project.update({
       where: { id },

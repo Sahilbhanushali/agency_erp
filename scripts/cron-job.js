@@ -96,7 +96,9 @@ async function runJob(job, trigger) {
   try {
     let message;
     if (job.endpoint) {
-      const result = await app(job.endpoint, { method: 'POST' });
+      // The trigger lets an endpoint tell a timed run from "Run now" (e.g. once-a-day guards).
+      const url = `${job.endpoint}${job.endpoint.includes('?') ? '&' : '?'}trigger=${trigger}`;
+      const result = await app(url, { method: 'POST' });
       message = JSON.stringify(result).slice(0, 500);
     } else if (job.script) {
       const mod = require(job.script.module);

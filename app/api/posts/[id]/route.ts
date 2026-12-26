@@ -12,6 +12,7 @@ import { assertPostAccess, transitionPost, workflowErrorResponse } from "@/lib/p
 import { editInvalidatesApproval, isEditable, type WorkflowStatus } from "@/lib/posts/workflow-rules";
 import { PRESENTATION_MIME_TYPES, isPresentationFile } from "@/lib/posts/content-types";
 import { clientIp } from "@/lib/rate-limit"
+import { inactiveUsersResponse } from "@/lib/users/active";
 
 export const dynamic = 'force-dynamic';
 
@@ -440,6 +441,15 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       },
     });
     if (!current) return NextResponse.json({ error: "Post not found" }, { status: 404 });
+    // New assignees must be active; whoever is already on the post may stay.
+    {
+      const named = [
+        ...((postData as { assignedToIds?: number[] }).assignedToIds ?? []),
+        ...(typeof (postData as { assignedToId?: unknown }).assignedToId === "number" ? [(postData as { assignedToId: number }).assignedToId] : []),
+      ];
+      const inactive = await inactiveUsersResponse(named, current.assignedUsers.map((u) => u.id));
+      if (inactive) return inactive;
+    }
     if (expectedVersion !== undefined && expectedVersion !== current.version) {
       return NextResponse.json(
         { error: "This post changed since you opened it. Reload to see the latest version.", code: "STALE" },

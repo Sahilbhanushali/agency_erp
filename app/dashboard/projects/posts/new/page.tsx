@@ -49,14 +49,11 @@ export default async function NewPostPage({
             company: true,
           },
         },
+        // Only what the form shows, and only people who can still be assigned. `include`
+        // here used to send every member's full row — password hash included — to the browser.
         assignedUsers: {
-          include: {
-            role: {
-              select: {
-                name: true,
-              },
-            },
-          },
+          where: { isActive: true },
+          select: { id: true, name: true, email: true, role: { select: { name: true } } },
         },
       },
       orderBy: { name: "asc" },
@@ -68,7 +65,11 @@ export default async function NewPostPage({
   try {
     // Fetch all active agency users so any added user appears as an assignable creator
     designers = await prisma.user.findMany({
-      include: {
+      where: { isActive: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
         role: {
           select: {
             name: true,

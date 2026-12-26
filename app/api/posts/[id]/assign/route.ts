@@ -45,7 +45,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       assignedToId
         ? prisma.user.findUnique({
             where: { id: assignedToId },
-            select: { id: true, name: true, email: true },
+            select: { id: true, name: true, email: true, isActive: true },
           })
         : null,
     ])
@@ -53,6 +53,9 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
     if (assignedToId && !assignee) {
       return NextResponse.json({ error: "That user does not exist" }, { status: 422 })
+    }
+    if (assignee && !assignee.isActive && assignee.id !== existing.assignedToId) {
+      return NextResponse.json({ error: `${assignee.name ?? "That person"} is deactivated and can't be assigned` }, { status: 422 })
     }
 
     const post = await prisma.post.update({

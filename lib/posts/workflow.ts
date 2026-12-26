@@ -162,7 +162,7 @@ export async function transitionPost(input: TransitionInput) {
     async (tx) => {
       const post = await tx.post.findUnique({
         where: { id: postId },
-        select: { id: true, title: true, status: true, version: true, requiresClientApproval: true },
+        select: { id: true, title: true, status: true, version: true, requiresClientApproval: true, projectId: true },
       })
       if (!post) throw new WorkflowError(404, "NOT_FOUND", "Post not found")
 
@@ -192,6 +192,24 @@ export async function transitionPost(input: TransitionInput) {
       if (!decision.ok) {
         const status = decision.code === "REASON_REQUIRED" ? 422 : decision.code === "FORBIDDEN_ACTOR" ? 403 : 409
         throw new WorkflowError(status, decision.code, decision.message)
+      }
+
+      // Rules & gates: every active content rule of the project must be ticked, for this
+      // version, before the post is approved (app/api/posts/[id]/rule-checks).
+      if (action === "APPROVE") {
+        const pending = await tx.contentRule.findMany({
+          where: { projectId: post.projectId, active: true, checks: { none: { postId, version: post.version } } },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+          select: { title: true },
+          take: 5,
+        })
+        if (pending.length) {
+          throw new WorkflowError(
+            409,
+            "RULES_PENDING",
+            `Tick the content rules before approving: ${pending.map((r) => r.title).join(", ")}.`,
+          )
+        }
       }
 
       const to = decision.to as PostStatus

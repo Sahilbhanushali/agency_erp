@@ -18,6 +18,7 @@ import { QuickScheduleModal } from "./quick-schedule-modal";
 import { ExportLinkDialog } from "@/components/projects/export-link-dialog";
 import { PlatformIntegration } from "../platform/platform-integration";
 import { PostWorkflowPanel } from "./post-workflow-panel";
+import { PostPlanCard, PostRuleChecklist } from "@/components/content-calendar/post-plan-cards";
 import { PresentationFileCard, isPresentationAsset } from "./presentation-file-card";
 import { PresentationPreviewButton } from "./presentation-preview-dialog";
 import { PostDiscussionPanel } from "./post-discussion-panel";
@@ -1291,6 +1292,9 @@ export function PostDetail({ post: initialPost, isPublicView = false }: PostDeta
 
         <div className="space-y-6">
           {/* Stage, who it waits on, the actions this person may take, and history. */}
+          <PostPlanCard post={post} />
+          {/* Ticked before approving, so it sits above the Approve button. */}
+          <PostRuleChecklist postId={post.id} version={post.version ?? 1} />
           <PostWorkflowPanel postId={post.id} onChanged={() => mutatePost()} />
 
           <LinkedBoards projectId={post.project.id} postId={post.id} />

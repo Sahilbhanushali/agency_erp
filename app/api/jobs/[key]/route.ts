@@ -3,6 +3,7 @@ import { z } from "zod"
 import { requireCan } from "@/lib/api-auth"
 import { logAudit } from "@/lib/audit"
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@prisma/client"
 import { describeCron, getJob, isValidCron, TIMEZONES } from "@/lib/jobs/registry"
 
 export const dynamic = "force-dynamic"
@@ -20,7 +21,9 @@ const Patch = z.object({
   recipientMode: z.enum(["AUTO", "EXPLICIT", "BOTH"]).optional(),
   recipientUserIds: z.array(z.number().int().positive()).max(50).optional(),
   recipientEmails: z.array(z.string().trim().email().max(200)).max(50).optional(),
-})
+  /** Project status report: also send each project's team lead their projects. */
+  teamLeads: z.boolean().optional(),
+}).strict()
 
 /** Change when a job runs, in which timezone, whether it runs, and who it mails. */
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ key: string }> }) {
@@ -38,7 +41,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       { status: 422 },
     )
   }
-  const patch = parsed.data
+  const { teamLeads, ...patch } = parsed.data
+  if (teamLeads !== undefined && !definition.teamLeadOption) {
+    return NextResponse.json({ error: `${definition.label} has no team lead setting` }, { status: 422 })
+  }
 
   // Silently storing recipients for a job that ignores them would read as configured.
   if (!definition.supportsRecipients && (patch.recipientUserIds || patch.recipientEmails)) {
@@ -67,10 +73,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
 
   try {
+    const options =
+      teamLeads === undefined
+        ? undefined
+        : {
+            ...(((await prisma.scheduledJob.findUnique({ where: { key }, select: { options: true } }))?.options as Record<string, unknown> | null) ?? {}),
+            teamLeads,
+          }
     const job = await prisma.scheduledJob.update({
       where: { key },
       data: {
         ...patch,
+        ...(options ? { options: options as Prisma.InputJsonObject } : {}),
         label: definition.label,
         description: definition.description,
         updatedById: auth.userId,
@@ -88,7 +102,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       action: "UPDATE",
       userId: String(auth.userId),
       details: `Scheduled job "${definition.label}" updated: ${describeCron(job.cronExpression)} ${job.timezone}, ${job.isEnabled ? "enabled" : "disabled"}, recipients ${job.recipientMode}`,
-      metadata: { jobKey: key, ...patch },
+      metadata: { jobKey: key, ...patch, ...(teamLeads !== undefined ? { teamLeads } : {}) },
     })
 
     return NextResponse.json(job)

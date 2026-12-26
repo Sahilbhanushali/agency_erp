@@ -47,6 +47,8 @@ export async function GET() {
         isEnabled: row.isEnabled,
         supportsRecipients: definition.supportsRecipients,
         autoRecipients: definition.autoRecipients,
+        // Only jobs that offer it get the switch; null for everything else.
+        teamLeads: definition.teamLeadOption ? (row.options as { teamLeads?: unknown } | null)?.teamLeads === true : null,
         recipientMode: row.recipientMode,
         recipients: (Array.isArray(row.recipientUserIds) ? row.recipientUserIds : [])
           .filter((v): v is number => Number.isInteger(v))

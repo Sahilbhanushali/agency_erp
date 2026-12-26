@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireCan } from "@/lib/api-auth";
 import { LeadStatus } from "@prisma/client";
 import { parsePagination } from "@/lib/pagination";
+import { inactiveUsersResponse } from "@/lib/users/active";
 
 export const dynamic = "force-dynamic";
 
@@ -142,6 +143,9 @@ export async function POST(request: NextRequest) {
     const parsedAssignedId = assignedToId && !isNaN(parseInt(assignedToId, 10)) ? parseInt(assignedToId, 10) : null;
     const parsedEstimatedValue = estimatedValue !== undefined && estimatedValue !== "" && !isNaN(Number(estimatedValue)) ? Number(estimatedValue) : null;
     const parsedFollowUp = nextFollowUp && !isNaN(new Date(nextFollowUp).getTime()) ? new Date(nextFollowUp) : null;
+
+    const inactive = await inactiveUsersResponse([parsedAssignedId]);
+    if (inactive) return inactive;
 
     const lead = await prisma.lead.create({
       data: {

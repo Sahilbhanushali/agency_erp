@@ -262,6 +262,20 @@ export const TEMPLATES: TemplateDef[] = [
     subject: "Daily work report — {{dateLabel}}",
     body: "Here is today's work across the team: {{summary}}.\n\n{{report}}",
   },
+  {
+    key: "report.project_status",
+    category: "Reports",
+    name: "Project status report",
+    when: "Daily job. Each project's manager gets their own projects; team leads get theirs when turned on; addresses chosen in Scheduled jobs get every project. Team members are never sent it.",
+    vars: [
+      RECIPIENT,
+      v("dateLabel", "Report date", "Fri, 11 Dec 2026"),
+      v("summary", "One-line summary", "6 projects · 2 delayed · 4 on time"),
+      v("report", "The project tables (built by the app)", "<table>…</table>", true),
+    ],
+    subject: "Project status — {{dateLabel}}",
+    body: "Hi {{recipientName}},\n\nHere is where your projects stand today: {{summary}}.\n\n{{report}}\n\nOpen the dashboard to see the posts behind these numbers.",
+  },
 ]
 
 export const TEMPLATE_KEYS = TEMPLATES.map((t) => t.key)
